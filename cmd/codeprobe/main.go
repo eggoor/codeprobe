@@ -1,7 +1,15 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"os"
+
+	"github.com/eggoor/codeprobe/internal/cli"
+)
 
 func main() {
-	fmt.Println("CodeProbe")
+	if err := cli.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "codeprobe:", err)
+		os.Exit(1)
+	}
 }
