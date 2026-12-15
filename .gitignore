@@ -221,3 +221,30 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Go binaries and build artifacts
+/bin/
+*.exe
+*.dll
+*.dylib
+*.test
+*.out
+*.prof
+
+# Go test and coverage output
+/coverage/
+/coverage.txt
+*.cover
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+
+# Editors
+.idea/
+*.swp
+*.swo
