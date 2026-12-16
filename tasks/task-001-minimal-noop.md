@@ -41,7 +41,8 @@ Use the target framework supplied in the evaluation context. Do not reference th
       "timeout_seconds": 30,
       "checks": [
         {"name": "exit-code-zero", "type": "exit_code", "exit_code": 0},
-        {"name": "stdout-empty", "type": "stdout_equals", "value": ""}
+        {"name": "stdout-empty", "type": "stdout_equals", "value": ""},
+        {"name": "stderr-empty", "type": "stderr_equals", "value": ""}
       ]
     }
   ],

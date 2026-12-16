@@ -38,7 +38,7 @@ The project must contain `App.csproj` and `Program.cs`. Use the target framework
       "timeout_seconds": 30,
       "checks": [
         {"name": "exit-code-zero", "type": "exit_code", "exit_code": 0},
-        {"name": "stdout-greeting", "type": "stdout_equals", "value": "Hello, World!"}
+        {"name": "stdout-greeting", "type": "stdout_exact", "value": "Hello, World!\n"}
       ]
     }
   ],

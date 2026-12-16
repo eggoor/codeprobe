@@ -69,6 +69,11 @@ func EvaluateCheck(check task.Check, workspace string, result execution.Result) 
 		outcome.Expected = truncateForReport(check.Value)
 		outcome.Actual = truncateForReport(stdout)
 		outcome.Passed = stdout == measurement.NormalizeOutput(check.Value)
+	case task.CheckStdoutExact:
+		exactStdout := normalizeLineEndings(result.Stdout)
+		outcome.Expected = truncateForReport(check.Value)
+		outcome.Actual = truncateForReport(exactStdout)
+		outcome.Passed = exactStdout == normalizeLineEndings(check.Value)
 	case task.CheckStdoutContains:
 		outcome.Expected = truncateForReport(check.Value)
 		outcome.Actual = truncateForReport(stdout)
@@ -117,6 +122,11 @@ func EvaluateCheck(check task.Check, workspace string, result execution.Result) 
 		outcome.Message = "unsupported check type " + string(check.Type)
 	}
 	return outcome
+}
+
+func normalizeLineEndings(value string) string {
+	value = strings.ReplaceAll(value, "\r\n", "\n")
+	return strings.ReplaceAll(value, "\r", "\n")
 }
 
 func safeJoin(root, relative string) (string, error) {

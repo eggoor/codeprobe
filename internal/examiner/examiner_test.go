@@ -38,6 +38,38 @@ func TestEvaluateCheckNormalizesOutput(t *testing.T) {
 	}
 }
 
+func TestEvaluateCheckStdoutExact(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+		got  string
+		pass bool
+	}{
+		{"final newline", "Hello, World!\n", "Hello, World!\n", true},
+		{"missing final newline", "Hello, World!\n", "Hello, World!", false},
+		{"extra final newline", "Hello, World!\n", "Hello, World!\n\n", false},
+		{"CRLF normalization", "Hello, World!\n", "Hello, World!\r\n", true},
+		{"extra spaces", "Hello, World!\n", "Hello, World! \n", false},
+		{"empty output", "", "", true},
+		{"unexpected output", "", "unexpected", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			check := task.Check{
+				Name:  "exact",
+				Type:  task.CheckStdoutExact,
+				Value: tt.want,
+			}
+			result := execution.Result{Stdout: tt.got}
+			outcome := EvaluateCheck(check, t.TempDir(), result)
+			if outcome.Passed != tt.pass {
+				t.Fatalf("outcome = %+v, want passed=%t", outcome, tt.pass)
+			}
+		})
+	}
+}
+
 func TestEvaluateCheckExitCode(t *testing.T) {
 	code := 2
 	check := task.Check{Name: "missing", Type: task.CheckExitCode, ExitCode: &code}

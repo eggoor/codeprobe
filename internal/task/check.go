@@ -13,6 +13,7 @@ type CheckType string
 const (
 	CheckExitCode       CheckType = "exit_code"
 	CheckStdoutEquals   CheckType = "stdout_equals"
+	CheckStdoutExact    CheckType = "stdout_exact"
 	CheckStdoutContains CheckType = "stdout_contains"
 	CheckStdoutMatches  CheckType = "stdout_matches"
 	CheckStdoutAbsent   CheckType = "stdout_not_contains"
@@ -64,7 +65,7 @@ func (c Check) Validate() error {
 		if *c.ExitCode < 0 || *c.ExitCode > 255 {
 			return fmt.Errorf("check %q: exit_code must be between 0 and 255", c.Name)
 		}
-	case CheckStdoutEquals, CheckStderrEquals:
+	case CheckStdoutEquals, CheckStdoutExact, CheckStderrEquals:
 		// Empty output is a valid expected value.
 	case CheckStdoutContains, CheckStdoutAbsent, CheckStderrContains:
 		if c.Value == "" {
@@ -88,7 +89,7 @@ func (c Check) Validate() error {
 // Valid reports whether the check type is supported.
 func (c CheckType) Valid() bool {
 	switch c {
-	case CheckExitCode, CheckStdoutEquals, CheckStdoutContains,
+	case CheckExitCode, CheckStdoutEquals, CheckStdoutExact, CheckStdoutContains,
 		CheckStdoutMatches, CheckStdoutAbsent, CheckStderrEquals,
 		CheckStderrContains, CheckFileExists:
 		return true
