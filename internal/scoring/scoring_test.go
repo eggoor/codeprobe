@@ -70,6 +70,28 @@ func TestScoreTaskFailureCapped(t *testing.T) {
 	}
 }
 
+func TestScoreTaskFailedStdoutExactLosesContractOutputCredit(t *testing.T) {
+	spec := passingTask()
+	spec.Runs[0].Checks = []task.Check{{
+		Name:  "exact-output",
+		Type:  task.CheckStdoutExact,
+		Value: "expected\n",
+	}}
+	attempt := passingAttempt()
+	attempt.Runs[0].Checks = []CheckOutcome{{
+		Name:   "exact-output",
+		Type:   task.CheckStdoutExact,
+		Passed: false,
+	}}
+	score := ScoreTask(TaskOutcome{Task: spec, Attempts: []AttemptOutcome{attempt}})
+	if score.Passed {
+		t.Fatal("Passed = true, want false")
+	}
+	if score.ContractDetail.Output != 0 {
+		t.Errorf("contract output = %v, want 0 for a failed stdout_exact check", score.ContractDetail.Output)
+	}
+}
+
 func TestScoreTaskBuildFailure(t *testing.T) {
 	attempt := passingAttempt()
 	attempt.BuildSucceeded = false
@@ -87,12 +109,58 @@ func TestScoreTaskBuildFailure(t *testing.T) {
 	}
 }
 
+func TestScoreTaskEarlyFailureGetsNoEfficiencyCredit(t *testing.T) {
+	attempt := AttemptOutcome{
+		Failure:  FailureInvalidResponse,
+		Duration: 100 * time.Millisecond,
+	}
+	score := ScoreTask(TaskOutcome{Task: passingTask(), Attempts: []AttemptOutcome{attempt}})
+	if score.Passed {
+		t.Fatal("Passed = true, want false")
+	}
+	if score.Components.Efficiency != 0 {
+		t.Errorf("efficiency = %v, want 0 when no build or run happened", score.Components.Efficiency)
+	}
+	if score.EfficiencyDetail.Ratio != 0 {
+		t.Errorf("efficiency ratio = %v, want 0", score.EfficiencyDetail.Ratio)
+	}
+	if score.Score > 69 {
+		t.Errorf("score = %v, want capped at or below 69", score.Score)
+	}
+}
+
+func TestScoreTaskEfficiencyUsesMedianAttemptDuration(t *testing.T) {
+	fast := passingAttempt()
+	fast.BuildDuration = 1 * time.Second
+	fast.Runs[0].Duration = 1 * time.Second
+
+	slow := passingAttempt()
+	slow.BuildDuration = 10 * time.Second
+	slow.Runs[0].Duration = 10 * time.Second
+
+	// Limit is 60s. Median of 2s, 20s, 20s is 20s => ratio 0.333 => 7 points.
+	score := ScoreTask(TaskOutcome{
+		Task:     passingTask(),
+		Attempts: []AttemptOutcome{fast, slow, slow},
+	})
+	if score.Components.Efficiency != 7 {
+		t.Errorf("efficiency = %v, want 7 (ratio %v)", score.Components.Efficiency, score.EfficiencyDetail.Ratio)
+	}
+	if score.EfficiencyDetail.MeasuredS != 20 {
+		t.Errorf("measured_s = %v, want 20 (median)", score.EfficiencyDetail.MeasuredS)
+	}
+}
+
 func TestAggregateScoresUsesDifficultyWeights(t *testing.T) {
 	scores := []TaskScore{
 		{TaskID: "easy", Difficulty: task.DifficultyTrivial, Weight: 1, Score: 100, Passed: true, Failure: FailureNone},
 		{TaskID: "hard", Difficulty: task.DifficultyMedium, Weight: 4, Score: 50, Passed: false, Failure: FailureWrongOutput},
 	}
-	aggregate := AggregateScores(scores, 2, map[string]bool{"easy": true, "hard": false})
+	tasks := []task.Task{
+		{ID: "easy", Difficulty: task.DifficultyTrivial},
+		{ID: "hard", Difficulty: task.DifficultyMedium},
+	}
+	aggregate := AggregateScores(scores, tasks, map[string]bool{"easy": true, "hard": false})
 	if aggregate.TestScore != (100*1+50*4)/5.0 {
 		t.Fatalf("TestScore = %v", aggregate.TestScore)
 	}
@@ -106,12 +174,17 @@ func TestAggregateScoresUsesDifficultyWeights(t *testing.T) {
 
 func TestAggregateScoresCountsUnattemptedAsZero(t *testing.T) {
 	scores := []TaskScore{{TaskID: "a", Difficulty: task.DifficultyEasy, Weight: 2, Score: 100, Passed: true, Failure: FailureNone}}
-	aggregate := AggregateScores(scores, 2, map[string]bool{"a": true})
+	tasks := []task.Task{
+		{ID: "a", Difficulty: task.DifficultyEasy},
+		{ID: "b", Difficulty: task.DifficultyMedium},
+	}
+	aggregate := AggregateScores(scores, tasks, map[string]bool{"a": true})
 	if aggregate.PassAt1 != 0.5 {
 		t.Errorf("PassAt1 = %v, want 0.5", aggregate.PassAt1)
 	}
-	if aggregate.TestScore != 100 {
-		t.Errorf("TestScore = %v, want 100 over attempted tasks", aggregate.TestScore)
+	want := round2((100 * 2.0) / 6.0)
+	if aggregate.TestScore != want {
+		t.Errorf("TestScore = %v, want %v (unattempted task weight counts as zero)", aggregate.TestScore, want)
 	}
 }
 

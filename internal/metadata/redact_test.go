@@ -24,6 +24,21 @@ func TestRedactionRemovesSecrets(t *testing.T) {
 	}
 }
 
+func TestRedactionRemovesSecretsInMixedCase(t *testing.T) {
+	cases := map[string]string{
+		"API_KEY=MixedCaseSecret":       "MixedCaseSecret",
+		"Authorization: Bearer AbCdEf":  "AbCdEf",
+		"ToKeN: another-secret":         "another-secret",
+		"SECRET:case-insensitive-value": "case-insensitive-value",
+	}
+	for value, secret := range cases {
+		redacted := string(redactBytes([]byte(value)))
+		if strings.Contains(redacted, secret) {
+			t.Errorf("redactBytes(%q) leaked %q: %q", value, secret, redacted)
+		}
+	}
+}
+
 func TestRedactURLHidesCredentialsAndQuerySecrets(t *testing.T) {
 	redacted := redactURL("https://user:pass@example.test:8443/v1?api_key=secret&model=x")
 	for _, secret := range []string{"user", "pass", "secret"} {

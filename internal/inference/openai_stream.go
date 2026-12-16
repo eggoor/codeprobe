@@ -14,7 +14,8 @@ import (
 const maxSSELineSize = 1 << 20
 
 type openAIStreamChunk struct {
-	Model   string `json:"model"`
+	Model   string          `json:"model"`
+	Error   json.RawMessage `json:"error"`
 	Choices []struct {
 		Delta struct {
 			Content string `json:"content"`
@@ -85,12 +86,15 @@ func (p *OpenAICompatibleProvider) Stream(ctx context.Context, request Request) 
 
 	response, err := p.client.Do(httpRequest)
 	if err != nil {
-		return nil, fmt.Errorf("send streaming request: %w: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("send streaming request: %w", wrapTransportError(ctx, err))
 	}
 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		defer response.Body.Close()
 		errorBody, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, httpStatusError(response.StatusCode, string(errorBody))
 	}
 
@@ -112,40 +116,35 @@ func (s *openAIStream) Recv() (StreamEvent, error) {
 
 	for {
 		line, err := s.readLine()
-		if err != nil {
-			if err == io.EOF && data.Len() > 0 {
-				return s.decodeEvent(data.String())
+		if line != "" && (err == nil || err == io.EOF) {
+			line = strings.TrimSuffix(line, "\n")
+			line = strings.TrimSuffix(line, "\r")
+
+			if line == "" {
+				if data.Len() > 0 {
+					return s.decodeEvent(data.String())
+				}
+			} else if !strings.HasPrefix(line, ":") && strings.HasPrefix(line, "data:") {
+				value := strings.TrimPrefix(line, "data:")
+				value = strings.TrimPrefix(value, " ")
+				if data.Len() > 0 {
+					data.WriteByte('\n')
+				}
+				data.WriteString(value)
+				if data.Len() > maxSSELineSize {
+					return StreamEvent{}, fmt.Errorf("SSE event exceeds maximum size")
+				}
 			}
+		}
+
+		if err != nil {
 			if err == io.EOF {
+				if data.Len() > 0 {
+					return s.decodeEvent(data.String())
+				}
 				return StreamEvent{}, io.ErrUnexpectedEOF
 			}
 			return StreamEvent{}, err
-		}
-
-		line = strings.TrimSuffix(line, "\n")
-		line = strings.TrimSuffix(line, "\r")
-
-		if line == "" {
-			if data.Len() == 0 {
-				continue
-			}
-			return s.decodeEvent(data.String())
-		}
-
-		if strings.HasPrefix(line, ":") {
-			continue
-		}
-
-		if strings.HasPrefix(line, "data:") {
-			value := strings.TrimPrefix(line, "data:")
-			value = strings.TrimPrefix(value, " ")
-			if data.Len() > 0 {
-				data.WriteByte('\n')
-			}
-			data.WriteString(value)
-			if data.Len() > maxSSELineSize {
-				return StreamEvent{}, fmt.Errorf("SSE event exceeds maximum size")
-			}
 		}
 	}
 }
@@ -181,6 +180,10 @@ func (s *openAIStream) decodeEvent(data string) (StreamEvent, error) {
 		return StreamEvent{}, fmt.Errorf("decode streaming response: %w", err)
 	}
 
+	if err := streamPayloadError(chunk.Error); err != nil {
+		return StreamEvent{}, err
+	}
+
 	event := StreamEvent{}
 	if chunk.Usage != nil {
 		event.InputTokens = chunk.Usage.PromptTokens
@@ -195,6 +198,33 @@ func (s *openAIStream) decodeEvent(data string) (StreamEvent, error) {
 	}
 
 	return event, nil
+}
+
+// streamPayloadError converts an error object embedded in an SSE data event
+// into a Go error. A null or absent error field yields nil.
+func streamPayloadError(raw json.RawMessage) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	var message string
+	if err := json.Unmarshal(trimmed, &message); err == nil {
+		return fmt.Errorf("streaming error: %s", message)
+	}
+	var object struct {
+		Message string `json:"message"`
+		Type    string `json:"type"`
+		Code    any    `json:"code"`
+	}
+	if err := json.Unmarshal(trimmed, &object); err == nil {
+		if object.Message != "" {
+			return fmt.Errorf("streaming error: %s", object.Message)
+		}
+		if object.Type != "" || object.Code != nil {
+			return fmt.Errorf("streaming error: type=%s code=%v", object.Type, object.Code)
+		}
+	}
+	return fmt.Errorf("streaming error: %s", string(trimmed))
 }
 
 func (s *openAIStream) Close() error {

@@ -135,6 +135,7 @@ framework and exact response format. See `internal/examiner/options.go`.
 |---|---|---|
 | `exit_code` | `exit_code` | Process exit code equals the expected value (0–255). |
 | `stdout_equals` | `value` | Normalized stdout equals the normalized value. |
+| `stdout_exact` | `value` | Raw stdout equals the raw value after converting line endings to LF; whitespace and trailing blank lines are preserved. |
 | `stdout_contains` | `value` | Normalized stdout contains the value. |
 | `stdout_matches` | `value` | Normalized stdout matches the Go regular expression. |
 | `stdout_not_contains` | `value` | Normalized stdout does not contain the value. |
@@ -142,9 +143,11 @@ framework and exact response format. See `internal/examiner/options.go`.
 | `stderr_contains` | `value` | Normalized stderr contains the value. |
 | `file_exists` | `path` | A regular file exists at the validated relative path. |
 
-Output normalization converts CRLF and CR to LF and removes trailing spaces,
-tabs, and blank lines. It does not trim leading whitespace or collapse internal
-lines.
+Output normalization converts CRLF and CR to LF and trims trailing spaces, tabs,
+and newlines from the end of the whole output. It does not trim leading
+whitespace, trailing spaces on internal lines, or collapse internal lines.
+`stdout_exact` skips that whitespace trimming and compares only after line
+endings are converted to LF.
 
 ## Source policy
 

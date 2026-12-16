@@ -7,9 +7,12 @@ import (
 
 // StreamResult contains the accumulated output and token usage from a stream.
 type StreamResult struct {
-	Text         string
-	InputTokens  int
-	OutputTokens int
+	Text               string
+	InputTokens        int
+	OutputTokens       int
+	ReasoningTokens    int
+	CachedPromptTokens int
+	FinishReason       string
 }
 
 // CollectStream consumes a stream until its terminal event and closes it.
@@ -31,6 +34,11 @@ func CollectStream(stream Stream) (StreamResult, error) {
 		result.Text += event.Text
 		result.InputTokens += event.InputTokens
 		result.OutputTokens += event.OutputTokens
+		result.ReasoningTokens += event.ReasoningTokens
+		result.CachedPromptTokens += event.CachedPromptTokens
+		if event.FinishReason != "" {
+			result.FinishReason = event.FinishReason
+		}
 
 		if event.Done {
 			break

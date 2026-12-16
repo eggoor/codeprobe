@@ -5,7 +5,8 @@ small C# programs, how quickly an inference server serves them, and how
 reproducible the whole measurement is.
 
 CodeProbe sends each model a catalog of tasks, extracts the returned project,
-builds and runs it in an isolated backend, evaluates deterministic acceptance
+builds and runs it in a disposable execution workspace through the selected
+backend, evaluates deterministic acceptance
 checks, and writes a self-contained result directory with metadata, raw
 evidence, timings, scores, and a human-readable report.
 
@@ -31,8 +32,9 @@ the model score.
   `--target-framework` to test a different installed framework.
 - Docker for isolated execution. Docker is the default backend.
 - On macOS, `/usr/bin/sandbox-exec` is available as an explicit compatibility
-  backend. It denies network and writes outside the workspace, but cannot
-  enforce memory or PID limits. Prefer Docker for untrusted code.
+  backend. It runs commands directly on the host with broad process and Mach
+  access, denies network and writes outside the workspace, but cannot enforce
+  memory or PID limits. Prefer Docker for untrusted code.
 
 ## Build
 
@@ -167,16 +169,18 @@ and a complete example.
 
 ## Isolation and execution
 
-Generated code is untrusted. It is never built or executed directly on the
-host.
+Generated code is untrusted.
 
 - **Docker backend** (default): no network, read-only root filesystem, all
   capabilities dropped, `no-new-privileges`, non-root user, CPU/memory/PID
-  limits, a bounded timeout, and output caps.
-- **sandbox-exec backend** (macOS, explicit): denies network and writes outside
-  the workspace, uses `ulimit` for CPU time and file size, and cannot enforce
-  memory or PID limits. It is a compatibility fallback, not the recommended
-  sandbox.
+  limits, a bounded timeout, and output caps. Commands run in a container, not
+  directly on the host.
+- **sandbox-exec backend** (macOS, explicit): runs commands directly on the
+  host under a deprecated Seatbelt profile that denies network and writes
+  outside the workspace, uses `ulimit` for CPU time and file size, and cannot
+  enforce memory or PID limits. It allows all process operations and Mach
+  service lookups, so it is a compatibility fallback for hosts without Docker,
+  not a strong sandbox for hostile code.
 - Builds and programs run in a disposable execution tree, so the submitted
   `code/` directory remains exactly as received.
 - Source extraction rejects absolute paths, traversal, duplicates, reserved
@@ -250,7 +254,7 @@ internal/cli         command parsing and dispatch
 internal/app         legacy role entrypoint
 internal/enhancer    workspace/task/model validation
 internal/examiner    run orchestration, scoring, reports
-internal/execution   isolated backends and source extraction
+internal/execution   execution backends and source extraction
 internal/inference   OpenAI-compatible client
 internal/measurement latency, token, and throughput aggregation
 internal/metadata    environment/model/server collection and scoring

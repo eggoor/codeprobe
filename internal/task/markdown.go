@@ -97,10 +97,8 @@ func ParseMarkdown(data []byte, sourcePath string) (Task, error) {
 		TimeoutSeconds:     meta.timeoutSeconds,
 		Runs:               spec.Runs,
 		SourcePolicy:       spec.SourcePolicy,
+		EvaluationProfile:  "default",
 		SourcePath:         sourcePath,
-	}
-	if result.EvaluationProfile == "" {
-		result.EvaluationProfile = "default"
 	}
 
 	if err := ValidateExecutable(result); err != nil {

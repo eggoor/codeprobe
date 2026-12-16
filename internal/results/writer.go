@@ -48,9 +48,10 @@ func Create(resultsRoot, modelName string, started time.Time) (*RunDir, error) {
 
 	base := started.Truncate(time.Second)
 	var (
-		runPath  string
-		selected time.Time
-		dirName  string
+		runPath            string
+		selected           time.Time
+		dirName            string
+		selectedFractional bool
 	)
 
 	tryCandidate := func(timestamp time.Time, fractional bool) (bool, error) {
@@ -61,6 +62,7 @@ func Create(resultsRoot, modelName string, started time.Time) (*RunDir, error) {
 			runPath = candidatePath
 			selected = timestamp
 			dirName = candidateName
+			selectedFractional = fractional
 			return true, nil
 		}
 		if os.IsExist(err) {
@@ -109,13 +111,22 @@ func Create(resultsRoot, modelName string, started time.Time) (*RunDir, error) {
 		_ = os.RemoveAll(runPath)
 		return nil, fmt.Errorf("resolve run path: %w", err)
 	}
-	relative := filepath.ToSlash(filepath.Join("results", modelName, dirName))
+	relative, err := filepath.Rel(filepath.Dir(root), absolute)
+	if err != nil {
+		_ = os.RemoveAll(runPath)
+		return nil, fmt.Errorf("resolve relative run path: %w", err)
+	}
+	relative = filepath.ToSlash(relative)
+	timestampFormat := "2006-01-02T15:04:05Z"
+	if selectedFractional {
+		timestampFormat = "2006-01-02T15:04:05.000000Z"
+	}
 	return &RunDir{
 		Path:         absolute,
 		RelativePath: relative,
 		ModelName:    modelName,
 		Started:      selected,
-		Timestamp:    selected.UTC().Format(time.RFC3339),
+		Timestamp:    selected.UTC().Format(timestampFormat),
 		DirName:      dirName,
 	}, nil
 }

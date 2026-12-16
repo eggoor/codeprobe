@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
@@ -33,17 +32,8 @@ type OpenAICompatibleProvider struct {
 // NewOpenAICompatibleProvider creates a provider for an OpenAI-compatible API.
 func NewOpenAICompatibleProvider(config OpenAIConfig) (*OpenAICompatibleProvider, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(config.BaseURL), "/")
-	if baseURL == "" {
-		return nil, fmt.Errorf("base URL is required")
-	}
-
-	parsedURL, err := url.Parse(baseURL)
-	if err != nil {
-		return nil, fmt.Errorf("invalid base URL: %w", err)
-	}
-	if (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") ||
-		parsedURL.Host == "" || parsedURL.User != nil {
-		return nil, fmt.Errorf("base URL must be an absolute HTTP or HTTPS URL without user information")
+	if err := ValidateBaseURL(baseURL); err != nil {
+		return nil, err
 	}
 
 	client := config.Client
@@ -213,16 +203,22 @@ func (p *OpenAICompatibleProvider) requestJSON(
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return wrapTransportError(ctx, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return httpStatusError(resp.StatusCode, string(detail))
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(result); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return fmt.Errorf("decode response: %w", err)
 	}
 	return nil

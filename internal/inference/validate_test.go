@@ -38,6 +38,15 @@ func TestValidateRequest(t *testing.T) {
 			},
 		},
 		{
+			name: "valid top_p and top_k",
+			request: Request{
+				Model:  "test-model",
+				Prompt: "Write a function",
+				TopP:   floatPointer(1),
+				TopK:   intPointer(40),
+			},
+		},
+		{
 			name:    "missing model",
 			request: Request{Prompt: "Write a function"},
 			wantErr: true,
@@ -93,6 +102,51 @@ func TestValidateRequest(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "zero top_p",
+			request: Request{
+				Model:  "test-model",
+				Prompt: "Write a function",
+				TopP:   floatPointer(0),
+			},
+			wantErr: true,
+		},
+		{
+			name: "top_p above maximum",
+			request: Request{
+				Model:  "test-model",
+				Prompt: "Write a function",
+				TopP:   floatPointer(1.1),
+			},
+			wantErr: true,
+		},
+		{
+			name: "NaN top_p",
+			request: Request{
+				Model:  "test-model",
+				Prompt: "Write a function",
+				TopP:   floatPointer(math.NaN()),
+			},
+			wantErr: true,
+		},
+		{
+			name: "infinite top_p",
+			request: Request{
+				Model:  "test-model",
+				Prompt: "Write a function",
+				TopP:   floatPointer(math.Inf(1)),
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative top_k",
+			request: Request{
+				Model:  "test-model",
+				Prompt: "Write a function",
+				TopK:   intPointer(-1),
+			},
+			wantErr: true,
+		},
+		{
 			name: "multiple invalid fields",
 			request: Request{
 				Model:       " ",
@@ -140,5 +194,9 @@ func TestValidateRequestErrorDetails(t *testing.T) {
 }
 
 func floatPointer(value float64) *float64 {
+	return &value
+}
+
+func intPointer(value int) *int {
 	return &value
 }

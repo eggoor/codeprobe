@@ -218,7 +218,7 @@ type ValidationReport struct {
 	Run      *RunRecord `json:"run,omitempty"`
 }
 
-// RunTimestamp formats a timestamp for a run directory.
+// RunTimestamp formats a timestamp for a run directory name.
 func RunTimestamp(started time.Time) string {
-	return started.UTC().Format(time.RFC3339)
+	return formatRunDirectoryName(started.UTC(), false)
 }

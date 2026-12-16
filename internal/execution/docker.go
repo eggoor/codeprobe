@@ -81,6 +81,9 @@ func (d *dockerBackend) Execute(ctx context.Context, spec CommandSpec) (Result, 
 	if info, err := os.Stat(absolute); err != nil || !info.IsDir() {
 		return Result{}, fmt.Errorf("workspace %s is not a directory", absolute)
 	}
+	if strings.ContainsAny(absolute, ",\"\r\n") {
+		return Result{}, fmt.Errorf("workspace path %q contains characters that cannot be used in a Docker bind mount", absolute)
+	}
 
 	limits := resolvedLimits(spec.Limits, d.config.Limits)
 	name := "codeprobe-" + randomID()

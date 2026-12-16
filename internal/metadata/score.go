@@ -58,24 +58,23 @@ func ScoreMetadata(environment Environment, modelMetadata ModelMetadata, serverM
 		ByAreaMax:     make(map[string]float64),
 	}
 
-	add := func(area, item string, points float64, status MetadataScoreStatus, reason, evidence string) {
-		if status == StatusPresent {
-			// keep full points
-		} else if status == StatusUnavailable && reason != "" {
-			points /= 2
+	add := func(area, item string, maxPoints float64, status MetadataScoreStatus, reason, evidence string) {
+		earned := maxPoints
+		if status == StatusUnavailable && reason != "" {
+			earned = maxPoints / 2
 		} else if status != StatusPresent {
-			points = 0
+			earned = 0
 		}
 		report.Items = append(report.Items, MetadataScoreItem{
 			Area:     area,
 			Item:     item,
-			Points:   points,
+			Points:   maxPoints,
 			Status:   status,
-			Earned:   points,
+			Earned:   earned,
 			Reason:   reason,
 			Evidence: evidence,
 		})
-		report.ByArea[area] += points
+		report.ByArea[area] += earned
 	}
 
 	// Environment: 30 points.
@@ -231,14 +230,6 @@ func groupStatus(context scoreContext, checks []bool, key string) MetadataScoreS
 }
 
 func firstMissingReason(context scoreContext, key string) string {
-	prefixes := []string{
-		"host.", "operating_system.", "cpu.", "memory.", "gpu", "storage.",
-		"dotnet.", "load.", "network.", "conditions.",
-		"identity.", "files", "format.", "size.", "architecture.", "sampling.",
-		"capabilities", "software.", "launch.", "api.", "backend.", "scheduler.",
-		"kv_cache", "observability.", "accounting.", "shared.",
-	}
-	_ = prefixes
 	keys := []string{key}
 	if key == "memory" {
 		keys = []string{"memory.", "architecture."}
@@ -252,11 +243,27 @@ func firstMissingReason(context scoreContext, key string) string {
 	if key == "kv_cache" {
 		keys = []string{"backend.kv_cache", "backend.", "scheduler."}
 	}
-	for _, missingKey := range keys {
-		if reason, ok := context.model.Missing[missingKey]; ok && reason != "" {
-			return reason
+	lookup := func(missingKey string) string {
+		for _, missing := range []map[string]string{
+			context.environment.Missing,
+			context.model.Missing,
+			context.server.Missing,
+		} {
+			if reason, ok := missing[missingKey]; ok && reason != "" {
+				return reason
+			}
+			if strings.HasSuffix(missingKey, ".") {
+				for candidate, reason := range missing {
+					if strings.HasPrefix(candidate, missingKey) && reason != "" {
+						return reason
+					}
+				}
+			}
 		}
-		if reason, ok := context.server.Missing[missingKey]; ok && reason != "" {
+		return ""
+	}
+	for _, missingKey := range keys {
+		if reason := lookup(missingKey); reason != "" {
 			return reason
 		}
 	}

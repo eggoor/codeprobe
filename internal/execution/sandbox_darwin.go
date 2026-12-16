@@ -62,7 +62,8 @@ func (s *sandboxBackend) Details() map[string]string {
 		"file_size_enforced": "true (ulimit -f)",
 		"memory_enforced":    "false (macOS sandbox-exec has no memory limit)",
 		"pid_limit_enforced": "false",
-		"warning":            "sandbox-exec is deprecated; prefer Docker for untrusted code",
+		"broad_operations":   "all process operations and Mach service lookups are allowed",
+		"warning":            "sandbox-exec is deprecated and runs commands directly on the host with broad process/Mach access; use Docker for untrusted code",
 	}
 }
 

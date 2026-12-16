@@ -223,6 +223,28 @@ func TestScoreMetadataHalfCreditForDocumentedGap(t *testing.T) {
 	if osItem.Earned != 2 {
 		t.Fatalf("OS earned = %v, want 2", osItem.Earned)
 	}
+	if osItem.Points != 4 {
+		t.Fatalf("OS points = %v, want maximum 4", osItem.Points)
+	}
+}
+
+func TestScoreMetadataLoadUsesEnvironmentMissingReason(t *testing.T) {
+	environment := completeEnvironment()
+	environment.Load.Load1 = nil
+	environment.Load.FrequencyGovernor = nil
+	environment.Load.ThermalState = nil
+	environment.Conditions.Quiet = nil
+	environment.Missing = map[string]string{"conditions.quiet": "quiet state not observable"}
+	report := ScoreMetadata(environment, ModelMetadata{}, ServerMetadata{})
+	var loadItem MetadataScoreItem
+	for _, item := range report.Items {
+		if item.Item == "Load, governor, thermal/quiet state" {
+			loadItem = item
+		}
+	}
+	if loadItem.Status != StatusUnavailable || loadItem.Earned != 1 || loadItem.Reason == "" {
+		t.Fatalf("load item = %+v, want half credit with environment reason", loadItem)
+	}
 }
 
 func TestScoreMetadataExplicitAbsentGPU(t *testing.T) {

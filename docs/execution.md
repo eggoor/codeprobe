@@ -1,8 +1,11 @@
 # Execution backends
 
-Generated model code is untrusted. CodeProbe never builds or runs it directly
-on the host. All build and run commands go through an isolated backend with
-enforceable limits.
+Generated model code is untrusted. With Docker, CodeProbe never builds or runs
+it directly on the host. All build and run commands go through an isolated
+backend; the Docker backend enforces the strongest limits. The optional macOS
+`sandbox-exec` backend runs commands directly on the host under a deprecated
+Seatbelt profile with broad process and Mach-service allowances, so it is a
+compatibility fallback rather than a security boundary for hostile code.
 
 Two backends are implemented:
 
@@ -79,13 +82,15 @@ The macOS backend uses `/usr/bin/sandbox-exec` with a generated SBPL profile:
 - reads allowed from system directories, the .NET installation, and the
   workspace,
 - writes allowed only inside the workspace and `/dev`,
+- all process operations and Mach service lookups allowed (not a strong
+  boundary against hostile code),
 - `ulimit -t` bounds CPU time and `ulimit -f` bounds file size,
 - `HOME`, `TMPDIR`, `NUGET_PACKAGES`, and XDG directories are redirected inside
   the workspace.
 
-It does **not** enforce memory or PID limits. It is deprecated by Apple and is
-a compatibility fallback for hosts without Docker, not the recommended sandbox
-for untrusted code.
+It runs commands directly on the host and does **not** enforce memory or PID
+limits. It is deprecated by Apple and is a compatibility fallback for hosts
+without Docker, not the recommended sandbox for untrusted code.
 
 ## Source extraction
 

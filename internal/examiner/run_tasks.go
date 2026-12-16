@@ -112,7 +112,7 @@ func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (ta
 		TokenSource:    measurement.TokenSourceUnavailable,
 		Retries:        r.retries,
 	}
-	for _, record := range records {
+	for index, record := range records {
 		timing.Requests = append(timing.Requests, record.metrics)
 		timing.PromptTokens += record.metrics.PromptTokens
 		timing.CompletionTokens += record.metrics.CompletionTokens
@@ -120,15 +120,21 @@ func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (ta
 		timing.CachedPromptTokens += record.metrics.CachedPromptTokens
 		timing.TotalTokens += record.metrics.TotalTokens
 		timing.RequestWallMS = append(timing.RequestWallMS, record.metrics.RequestWallMS)
-		timing.StdoutBytes += record.buildResult.StdoutBytes
-		timing.StderrBytes += record.buildResult.StderrBytes
-		for _, run := range record.runResults {
-			timing.StdoutBytes += run.StdoutBytes
-			timing.StderrBytes += run.StderrBytes
-			timing.RunS += round3(run.Duration.Seconds())
-			timing.PeakMemoryBytes = maxPointer(timing.PeakMemoryBytes, run.PeakMemoryBytes)
+		if index == 0 {
+			// Top-level task metrics describe the authoritative primary
+			// attempt; secondary attempts are reported separately below.
+			timing.StdoutBytes = record.buildResult.StdoutBytes
+			timing.StderrBytes = record.buildResult.StderrBytes
+			for _, run := range record.runResults {
+				timing.StdoutBytes += run.StdoutBytes
+				timing.StderrBytes += run.StderrBytes
+				timing.RunS += round3(run.Duration.Seconds())
+			}
 		}
 		timing.PeakMemoryBytes = maxPointer(timing.PeakMemoryBytes, record.buildResult.PeakMemoryBytes)
+		for _, run := range record.runResults {
+			timing.PeakMemoryBytes = maxPointer(timing.PeakMemoryBytes, run.PeakMemoryBytes)
+		}
 		if record.metrics.TokenSource != "" && record.metrics.TokenSource != measurement.TokenSourceUnavailable {
 			timing.TokenSource = record.metrics.TokenSource
 		}
@@ -189,6 +195,9 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 	record.responseBytes = len(response)
 	record.metrics = metrics
 	if err != nil {
+		if ctx.Err() != nil {
+			return record, ctx.Err()
+		}
 		record.notes = append(record.notes, "inference request failed: "+err.Error())
 		record.outcome.Failure = responseFailure(response, metrics.FinishReason)
 		switch {
@@ -201,13 +210,16 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 		record.outcome.PolicyMessages = append(record.outcome.PolicyMessages, "no submission was received")
 		return record, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return record, err
+	}
 
 	files, extractionErr := execution.WriteFiles(workspace, response, spec.SourcePolicy)
 	if extractionErr != nil {
 		record.extractionErr = extractionErr
 		record.notes = append(record.notes, "submission rejected: "+extractionErr.Error())
 		record.outcome.Failure = responseFailure(response, metrics.FinishReason)
-		if mentionsPolicy(extractionErr) {
+		if execution.IsPolicyViolation(extractionErr) {
 			record.outcome.PolicyViolated = true
 			record.outcome.PolicyMessages = append(record.outcome.PolicyMessages, extractionErr.Error())
 		}
@@ -250,49 +262,60 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 	if err != nil {
 		return record, fmt.Errorf("build command failed to start: %w", err)
 	}
+	if err := ctx.Err(); err != nil {
+		return record, err
+	}
 	record.buildResult = buildResult
 	buildOutput := buildResult.Stdout + "\n" + buildResult.Stderr
 	record.outcome.BuildWarnings, record.outcome.BuildErrors = BuildDiagnostics(buildOutput)
 	record.outcome.BuildDuration = buildResult.Duration
 	record.outcome.BuildSucceeded = buildResult.ExitCode == 0 && !buildResult.TimedOut
+	if buildResult.TimedOut {
+		record.outcome.TimedOut = true
+	}
 
-	for _, runSpec := range spec.Runs {
-		runLimits := r.opts.Limits
-		runLimits.Timeout = time.Duration(runSpec.TimeoutSeconds) * time.Second
-		if runSpec.TimeoutSeconds <= 0 {
-			runLimits.Timeout = 30 * time.Second
-		}
-		result, err := r.backend.Execute(ctx, execution.CommandSpec{
-			Name:    runSpec.Name,
-			Command: runSpec.Command,
-			Dir:     execWorkspace,
-			Stdin:   runSpec.Stdin,
-			Limits:  runLimits,
-		})
-		if err != nil {
-			return record, fmt.Errorf("run %q failed to start: %w", runSpec.Name, err)
-		}
-		record.runResults = append(record.runResults, result)
-		runOutcome := scoring.RunOutcome{
-			Name:        runSpec.Name,
-			Command:     runSpec.Command,
-			ExitCode:    result.ExitCode,
-			Stdout:      result.Stdout,
-			Stderr:      result.Stderr,
-			StdoutBytes: result.StdoutBytes,
-			StderrBytes: result.StderrBytes,
-			Duration:    result.Duration,
-			TimedOut:    result.TimedOut,
-		}
-		for _, check := range runSpec.Checks {
-			outcome := EvaluateCheck(check, execWorkspace, result)
-			outcome.Run = runSpec.Name
-			record.checks = append(record.checks, outcome)
-			runOutcome.Checks = append(runOutcome.Checks, outcome)
-		}
-		record.outcome.Runs = append(record.outcome.Runs, runOutcome)
-		if result.TimedOut {
-			record.outcome.TimedOut = true
+	if record.outcome.BuildSucceeded {
+		for _, runSpec := range spec.Runs {
+			runLimits := r.opts.Limits
+			runLimits.Timeout = time.Duration(runSpec.TimeoutSeconds) * time.Second
+			if runSpec.TimeoutSeconds <= 0 {
+				runLimits.Timeout = 30 * time.Second
+			}
+			result, err := r.backend.Execute(ctx, execution.CommandSpec{
+				Name:    runSpec.Name,
+				Command: runSpec.Command,
+				Dir:     execWorkspace,
+				Stdin:   runSpec.Stdin,
+				Limits:  runLimits,
+			})
+			if err != nil {
+				return record, fmt.Errorf("run %q failed to start: %w", runSpec.Name, err)
+			}
+			if err := ctx.Err(); err != nil {
+				return record, err
+			}
+			record.runResults = append(record.runResults, result)
+			runOutcome := scoring.RunOutcome{
+				Name:        runSpec.Name,
+				Command:     runSpec.Command,
+				ExitCode:    result.ExitCode,
+				Stdout:      result.Stdout,
+				Stderr:      result.Stderr,
+				StdoutBytes: result.StdoutBytes,
+				StderrBytes: result.StderrBytes,
+				Duration:    result.Duration,
+				TimedOut:    result.TimedOut,
+			}
+			for _, check := range runSpec.Checks {
+				outcome := EvaluateCheck(check, execWorkspace, result)
+				outcome.Run = runSpec.Name
+				record.checks = append(record.checks, outcome)
+				runOutcome.Checks = append(runOutcome.Checks, outcome)
+			}
+			record.outcome.Runs = append(record.outcome.Runs, runOutcome)
+			if result.TimedOut {
+				record.outcome.TimedOut = true
+			}
 		}
 	}
 
@@ -304,6 +327,8 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 		record.outcome.Failure = scoring.FailureRefusal
 	case refusalPattern.MatchString(response):
 		record.outcome.Failure = scoring.FailureRefusal
+	case record.outcome.TimedOut:
+		record.outcome.Failure = scoring.FailureTimeout
 	case !record.outcome.BuildSucceeded:
 		record.outcome.Failure = scoring.FailureBuildError
 	default:
@@ -552,16 +577,6 @@ func responseFailure(response, finishReason string) string {
 	default:
 		return scoring.FailureInvalidResponse
 	}
-}
-
-func mentionsPolicy(err error) bool {
-	if err == nil {
-		return false
-	}
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "forbidden pattern") ||
-		strings.Contains(message, "nuget") ||
-		strings.Contains(message, "another project")
 }
 
 func runtimeSucceeded(spec task.Task, record attemptRecord) bool {

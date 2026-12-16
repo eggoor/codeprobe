@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +31,10 @@ type EndpointProbe struct {
 
 // ProbeEndpoint performs one bounded HTTP request and returns the raw result.
 func ProbeEndpoint(ctx context.Context, client *http.Client, baseURL, label, method, endpoint string, body []byte) EndpointProbe {
+	return probeEndpointWithAPIKey(ctx, client, baseURL, label, method, endpoint, body, "")
+}
+
+func probeEndpointWithAPIKey(ctx context.Context, client *http.Client, baseURL, label, method, endpoint string, body []byte, apiKey string) EndpointProbe {
 	probe := EndpointProbe{Label: label, Method: method}
 	target := strings.TrimRight(baseURL, "/") + endpoint
 	probe.URL = redactURL(target)
@@ -45,6 +50,9 @@ func ProbeEndpoint(ctx context.Context, client *http.Client, baseURL, label, met
 		request.Header.Set("Content-Type", "application/json")
 	}
 	request.Header.Set("Accept", "application/json")
+	if apiKey != "" {
+		request.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 
 	start := time.Now()
 	response, err := client.Do(request)
@@ -154,7 +162,7 @@ func CollectServer(ctx context.Context, input ServerInput) (ServerMetadata, map[
 			targetBase = baseURL
 		}
 		probeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		probe := ProbeEndpoint(probeCtx, client, targetBase, spec.label, spec.method, spec.endpoint, nil)
+		probe := probeEndpointWithAPIKey(probeCtx, client, targetBase, spec.label, spec.method, spec.endpoint, nil, input.APIKey)
 		cancel()
 		results = append(results, probe)
 		raw[spec.label+".txt"] = probe.Evidence()
@@ -162,8 +170,6 @@ func CollectServer(ctx context.Context, input ServerInput) (ServerMetadata, map[
 		metadata.Observability.RawFiles = append(metadata.Observability.RawFiles, "raw/server/"+spec.label+".txt")
 		if spec.label == "health" {
 			metadata.Observability.HealthURL = stringPointer(redactURL(targetBase + spec.endpoint))
-			ok := probe.StatusCode >= 200 && probe.StatusCode < 300 && probe.Error == ""
-			metadata.Observability.HealthOK = boolPointer(ok)
 		}
 	}
 
@@ -192,11 +198,11 @@ func CollectServer(ctx context.Context, input ServerInput) (ServerMetadata, map[
 	} else {
 		metadata.Missing["observability.metrics"] = "GET /metrics was unavailable; token and timing metrics are client-measured"
 	}
-	if health.StatusCode >= 200 && health.StatusCode < 300 {
+	if health.StatusCode >= 200 && health.StatusCode < 300 && health.Error == "" {
 		metadata.Observability.HealthOK = boolPointer(true)
 	} else {
 		metadata.Observability.HealthOK = boolPointer(false)
-		metadata.Missing["observability.health"] = "GET /health did not return a 2xx response"
+		metadata.Missing["observability.health"] = "GET /health did not return a complete 2xx response"
 	}
 	if version.StatusCode >= 200 && version.StatusCode < 300 {
 		metadata.Observability.VersionURL = stringPointer(redactURL(probeBaseURL + "/version"))
@@ -336,7 +342,7 @@ func ProbeServerModelList(ctx context.Context, client *http.Client, baseURL, api
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	probe := ProbeEndpoint(probeCtx, client, strings.TrimRight(baseURL, "/"), "models", http.MethodGet, "/models", nil)
+	probe := probeEndpointWithAPIKey(probeCtx, client, strings.TrimRight(baseURL, "/"), "models", http.MethodGet, "/models", nil, apiKey)
 	if probe.StatusCode < 200 || probe.StatusCode >= 300 {
 		return nil, probe.Evidence()
 	}
@@ -466,17 +472,35 @@ func redactURL(value string) string {
 // WriteEvidence saves raw evidence under a base directory. It refuses paths
 // that escape the base directory.
 func WriteEvidence(base string, evidence map[string][]byte) error {
+	absoluteBase, err := filepath.Abs(base)
+	if err != nil {
+		return fmt.Errorf("resolve evidence base: %w", err)
+	}
+	type evidenceFile struct {
+		path string
+		data []byte
+	}
+	files := make([]evidenceFile, 0, len(evidence))
 	for name, data := range evidence {
-		cleaned := path.Clean(strings.TrimPrefix(name, "/"))
-		if strings.HasPrefix(cleaned, "..") || strings.Contains(cleaned, "/../") {
+		slashed := filepath.ToSlash(strings.TrimPrefix(name, "/"))
+		cleaned := path.Clean(slashed)
+		if strings.TrimSpace(name) == "" || strings.ContainsRune(name, '\x00') ||
+			cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 			return fmt.Errorf("evidence path %q escapes its base directory", name)
 		}
-		fullPath := path.Join(base, cleaned)
-		if err := os.MkdirAll(path.Dir(fullPath), 0o755); err != nil {
+		fullPath := filepath.Join(absoluteBase, filepath.FromSlash(cleaned))
+		relative, err := filepath.Rel(absoluteBase, fullPath)
+		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("evidence path %q escapes its base directory", name)
+		}
+		files = append(files, evidenceFile{path: fullPath, data: data})
+	}
+	for _, file := range files {
+		if err := os.MkdirAll(filepath.Dir(file.path), 0o755); err != nil {
 			return fmt.Errorf("create evidence directory: %w", err)
 		}
-		if err := os.WriteFile(fullPath, data, 0o644); err != nil {
-			return fmt.Errorf("write evidence %s: %w", name, err)
+		if err := os.WriteFile(file.path, file.data, 0o644); err != nil {
+			return fmt.Errorf("write evidence %s: %w", file.path, err)
 		}
 	}
 	return nil

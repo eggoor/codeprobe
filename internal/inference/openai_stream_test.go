@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOpenAIProviderStream(t *testing.T) {
@@ -55,6 +56,12 @@ func TestOpenAIProviderStream(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
 func TestOpenAIProviderStreamHTTPError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "service unavailable", http.StatusTooManyRequests)
@@ -75,6 +82,35 @@ func TestOpenAIProviderStreamHTTPError(t *testing.T) {
 	}
 	if !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("Stream() error = %v, want ErrRateLimited", err)
+	}
+}
+
+func TestOpenAIProviderStreamNon2xxCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	provider, err := NewOpenAICompatibleProvider(OpenAIConfig{
+		BaseURL: "https://example.test/v1",
+		Client: &http.Client{
+			Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusServiceUnavailable,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("service unavailable")),
+				}, nil
+			}),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = provider.Stream(ctx, Request{Model: "test-model", Prompt: "hello"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Stream() error = %v, want context.Canceled", err)
+	}
+	if errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Stream() error = %v, must not be classified as ErrUnavailable", err)
 	}
 }
 
@@ -161,4 +197,124 @@ func TestOpenAIProviderStreamUnavailable(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Stream() error = %v, want ErrUnavailable", err)
 	}
+}
+
+func TestOpenAIProviderStreamContextErrors(t *testing.T) {
+	t.Run("deadline", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(200 * time.Millisecond)
+		}))
+		defer server.Close()
+
+		provider, err := NewOpenAICompatibleProvider(OpenAIConfig{
+			BaseURL: server.URL,
+			Client:  &http.Client{Timeout: 50 * time.Millisecond},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = provider.Stream(context.Background(), Request{Model: "m", Prompt: "hi"})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+		}
+		if errors.Is(err, ErrUnavailable) {
+			t.Fatalf("error = %v, must not be classified as ErrUnavailable", err)
+		}
+	})
+
+	t.Run("canceled", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		defer server.Close()
+
+		provider, err := NewOpenAICompatibleProvider(OpenAIConfig{BaseURL: server.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err = provider.Stream(ctx, Request{Model: "m", Prompt: "hi"})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v, want context.Canceled", err)
+		}
+		if errors.Is(err, ErrUnavailable) {
+			t.Fatalf("error = %v, must not be classified as ErrUnavailable", err)
+		}
+	})
+}
+
+func TestOpenAIStreamErrorPayloads(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		want    string
+	}{
+		{"object", `data: {"error":{"message":"upstream exploded","type":"server_error"}}` + "\n\n", "upstream exploded"},
+		{"string", `data: {"error":"bad request"}` + "\n\n", "bad request"},
+		{"type only", `data: {"error":{"type":"overloaded","code":503}}` + "\n\n", "overloaded"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stream := &openAIStream{
+				reader: bufio.NewReader(strings.NewReader(test.payload)),
+				body:   http.NoBody,
+			}
+			_, err := stream.Recv()
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Recv() error = %v, want containing %q", err, test.want)
+			}
+			_ = stream.Close()
+		})
+	}
+}
+
+func TestOpenAIStreamNullErrorFieldIgnored(t *testing.T) {
+	stream := &openAIStream{
+		reader: bufio.NewReader(strings.NewReader(
+			"data: {\"error\":null,\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n" +
+				"data: [DONE]\n\n",
+		)),
+		body: http.NoBody,
+	}
+	event, err := stream.Recv()
+	if err != nil {
+		t.Fatalf("Recv() error = %v", err)
+	}
+	if event.Text != "ok" {
+		t.Errorf("Text = %q, want ok", event.Text)
+	}
+	_ = stream.Close()
+}
+
+func TestOpenAIStreamFinalLineWithoutTerminator(t *testing.T) {
+	t.Run("event", func(t *testing.T) {
+		stream := &openAIStream{
+			reader: bufio.NewReader(strings.NewReader(
+				"data: {\"choices\":[{\"delta\":{\"content\":\"last\"}}]}",
+			)),
+			body: http.NoBody,
+		}
+		event, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("Recv() error = %v", err)
+		}
+		if event.Text != "last" {
+			t.Errorf("Text = %q, want last", event.Text)
+		}
+		_ = stream.Close()
+	})
+
+	t.Run("done", func(t *testing.T) {
+		stream := &openAIStream{
+			reader: bufio.NewReader(strings.NewReader("data: [DONE]")),
+			body:   http.NoBody,
+		}
+		event, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("Recv() error = %v", err)
+		}
+		if !event.Done {
+			t.Error("expected Done event")
+		}
+		_ = stream.Close()
+	})
 }

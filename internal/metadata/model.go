@@ -207,9 +207,6 @@ func CollectModel(ctx context.Context, input ModelInput) (ModelMetadata, map[str
 	if metadata.Memory.KVCacheBytes == nil {
 		metadata.Missing["memory.kv_cache_bytes_native_context"] = "KV-cache size requires architecture and context values that were not available"
 	}
-	if metadata.Identity.Quantization != nil && metadata.Format.Name == nil {
-		metadata.Format.Name = metadata.Identity.Quantization
-	}
 
 	return metadata, raw
 }
@@ -399,6 +396,16 @@ type GGUFSection struct {
 	TensorCount    uint64
 	ParameterCount uint64
 	Shards         []string
+}
+
+// ggufArray keeps the full element count while bounding retained values.
+type ggufArray struct {
+	Values []any
+	Count  uint64
+}
+
+func (a ggufArray) String() string {
+	return fmt.Sprintf("%v", a.Values)
 }
 
 const (
@@ -636,7 +643,7 @@ func readGGUFValue(reader io.Reader, depth int) (any, error) {
 				values = append(values, value)
 			}
 		}
-		return values, nil
+		return ggufArray{Values: values, Count: count}, nil
 	default:
 		return nil, fmt.Errorf("unsupported GGUF value type %d", typeID)
 	}
@@ -761,7 +768,10 @@ func applyGGUF(metadata *ModelMetadata, section GGUFSection) {
 	setGGUFInt(&metadata.Architecture.ExpertTopK,
 		architecture+".expert_used_count")
 	if metadata.Architecture.VocabularySize == nil {
-		if vocab, ok := values["tokenizer.ggml.tokens"].([]any); ok {
+		switch vocab := values["tokenizer.ggml.tokens"].(type) {
+		case ggufArray:
+			metadata.Architecture.VocabularySize = intPointer(int(vocab.Count))
+		case []any:
 			metadata.Architecture.VocabularySize = intPointer(len(vocab))
 		}
 	}
@@ -788,6 +798,9 @@ func applyGGUF(metadata *ModelMetadata, section GGUFSection) {
 		if strings.HasPrefix(key, "tokenizer.ggml.") &&
 			(strings.Contains(key, "token") || strings.Contains(key, "template")) &&
 			!strings.HasSuffix(key, "tokens") {
+			if array, ok := value.(ggufArray); ok {
+				value = array.Values
+			}
 			metadata.Architecture.SpecialTokens[key] = value
 		}
 	}

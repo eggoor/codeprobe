@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -171,13 +170,4 @@ func runCommand(
 		result.Error = "command exceeded the " + timeout.String() + " timeout"
 	}
 	return result
-}
-
-// writeLocked is a tiny helper used by tests that exercise concurrent writers.
-var writeMutex sync.Mutex
-
-func lockedWrite(writer *limitedWriter, data []byte) {
-	writeMutex.Lock()
-	defer writeMutex.Unlock()
-	_, _ = writer.Write(data)
 }

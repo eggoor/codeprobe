@@ -40,7 +40,7 @@ func (r *runner) finalize(ctx context.Context) error {
 		scores = append(scores, run.score)
 		passAtK[run.task.ID] = run.passAtK
 	}
-	aggregate := scoring.AggregateScores(scores, len(r.tasks), passAtK)
+	aggregate := scoring.AggregateScores(scores, r.tasks, passAtK)
 
 	quality := r.computeRunQuality()
 	finalScores := scoring.FinalizeScores(

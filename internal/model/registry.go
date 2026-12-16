@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/eggoor/codeprobe/internal/inference"
 )
 
 type Registry struct {
@@ -229,17 +230,7 @@ func readDefaultBaseURL(modelsDir string) (string, error) {
 }
 
 func validateBaseURL(value string) error {
-	parsed, err := url.Parse(value)
-	if err != nil {
-		return fmt.Errorf("invalid base URL: %w", err)
-	}
-	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return fmt.Errorf("base URL must be an absolute HTTP or HTTPS URL")
-	}
-	if parsed.User != nil {
-		return errors.New("base URL must not contain user information")
-	}
-	return nil
+	return inference.ValidateBaseURL(value)
 }
 
 func validateModelName(name string) error {

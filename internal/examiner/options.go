@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eggoor/codeprobe/internal/execution"
+	"github.com/eggoor/codeprobe/internal/inference"
 )
 
 // Options configures one benchmark run.
@@ -102,6 +103,11 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if strings.ContainsAny(o.ModelName, `/\`) || strings.Contains(o.ModelName, "..") {
 		return o, fmt.Errorf("invalid model name %q", o.ModelName)
+	}
+	if strings.TrimSpace(o.BaseURL) != "" {
+		if err := inference.ValidateBaseURL(o.BaseURL); err != nil {
+			return o, err
+		}
 	}
 	if o.Attempts == 0 {
 		o.Attempts = 1

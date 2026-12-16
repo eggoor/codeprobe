@@ -33,9 +33,9 @@ func (s *collectingTestStream) Close() error {
 func TestCollectStream(t *testing.T) {
 	stream := &collectingTestStream{
 		events: []StreamEvent{
-			{Text: "Hello ", InputTokens: 3},
-			{Text: "world", OutputTokens: 2},
-			{Text: "!", OutputTokens: 1, Done: true},
+			{Text: "Hello ", InputTokens: 3, ReasoningTokens: 1, CachedPromptTokens: 2},
+			{Text: "world", OutputTokens: 2, ReasoningTokens: 2, CachedPromptTokens: 1},
+			{Text: "!", OutputTokens: 1, FinishReason: "stop", Done: true},
 		},
 	}
 
@@ -51,6 +51,15 @@ func TestCollectStream(t *testing.T) {
 	}
 	if result.OutputTokens != 3 {
 		t.Errorf("OutputTokens = %d, want 3", result.OutputTokens)
+	}
+	if result.ReasoningTokens != 3 {
+		t.Errorf("ReasoningTokens = %d, want 3", result.ReasoningTokens)
+	}
+	if result.CachedPromptTokens != 3 {
+		t.Errorf("CachedPromptTokens = %d, want 3", result.CachedPromptTokens)
+	}
+	if result.FinishReason != "stop" {
+		t.Errorf("FinishReason = %q, want stop", result.FinishReason)
 	}
 	if !stream.closed {
 		t.Error("expected stream to be closed")

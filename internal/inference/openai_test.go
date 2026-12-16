@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestOpenAIProviderModels(t *testing.T) {
@@ -134,6 +135,66 @@ func TestOpenAIProviderInvalidRequest(t *testing.T) {
 	}
 }
 
+func TestOpenAIProviderGenerateContextErrors(t *testing.T) {
+	t.Run("deadline", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(200 * time.Millisecond)
+		}))
+		defer server.Close()
+
+		provider, err := NewOpenAICompatibleProvider(OpenAIConfig{
+			BaseURL: server.URL,
+			Client:  &http.Client{Timeout: 50 * time.Millisecond},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = provider.Generate(context.Background(), Request{Model: "m", Prompt: "hi"})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+		}
+		if errors.Is(err, ErrUnavailable) {
+			t.Fatalf("error = %v, must not be classified as ErrUnavailable", err)
+		}
+	})
+
+	t.Run("canceled", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		defer server.Close()
+
+		provider, err := NewOpenAICompatibleProvider(OpenAIConfig{BaseURL: server.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		_, err = provider.Generate(ctx, Request{Model: "m", Prompt: "hi"})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v, want context.Canceled", err)
+		}
+		if errors.Is(err, ErrUnavailable) {
+			t.Fatalf("error = %v, must not be classified as ErrUnavailable", err)
+		}
+	})
+}
+
+func TestOpenAIProviderGenerateUnavailable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	baseURL := server.URL
+	server.Close()
+
+	provider, err := NewOpenAICompatibleProvider(OpenAIConfig{BaseURL: baseURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = provider.Generate(context.Background(), Request{Model: "m", Prompt: "hi"})
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("error = %v, want ErrUnavailable", err)
+	}
+}
+
 func TestOpenAIProviderRejectsInvalidBaseURLs(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -144,6 +205,9 @@ func TestOpenAIProviderRejectsInvalidBaseURLs(t *testing.T) {
 		{"missing host", "http:///v1"},
 		{"embedded credentials", "https://user:pass@example.com/v1"},
 		{"relative URL", "/v1"},
+		{"query string", "https://example.com/v1?api=1"},
+		{"fragment", "https://example.com/v1#fragment"},
+		{"empty query marker", "https://example.com/v1?"},
 	}
 
 	for _, test := range tests {

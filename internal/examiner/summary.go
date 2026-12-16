@@ -173,12 +173,12 @@ func (r *runner) renderSummary(quality scoring.QualityReport) string {
 		builder.WriteString("- The result is provisional because metadata completeness or run quality is below 70.\n")
 	}
 	if r.opts.BackendName == "sandbox-exec" || record.Settings.Backend == "sandbox-exec" {
-		builder.WriteString("- The macOS `sandbox-exec` backend denies network and file writes outside the workspace, but it cannot enforce memory or PID limits. Prefer Docker for untrusted code.\n")
+		builder.WriteString("- The macOS `sandbox-exec` backend runs commands directly on the host with broad process and Mach access, denies network and file writes outside the workspace, and cannot enforce memory or PID limits. Prefer Docker for untrusted code.\n")
 	}
 	if r.opts.TargetFramework == "net10.0" && r.testeeEnvironment.DotNet.Version != nil {
 		builder.WriteString("- The build host toolchain is recorded in `testee/environment.json`; verify that it supports the target framework.\n")
 	}
-	builder.WriteString("- Generated code executed only through the configured isolated backend.\n")
+	builder.WriteString("- Generated code executed only through the configured backend; see `run.json.settings.backend_details` for its enforced guarantees.\n")
 	builder.WriteString("- No model failure was retried.\n")
 	if record.Settings.Provider == "openai-compatible" {
 		builder.WriteString("- `examiner/server.json` mirrors `testee/server.json` when the examiner and testee use the same inference endpoint; compare the two environment files to confirm co-location.\n")

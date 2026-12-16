@@ -396,7 +396,7 @@ func (c *Collector) collectNetwork(environment *Environment, endpoint string) {
 		environment.Missing["network.endpoint"] = "no inference endpoint was configured"
 		return
 	}
-	environment.Network.Endpoint = stringPointer(endpoint)
+	environment.Network.Endpoint = stringPointer(redactURL(strings.TrimSpace(endpoint)))
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Host == "" {
 		environment.Missing["network.remote"] = "endpoint could not be parsed"
@@ -491,15 +491,6 @@ func redactString(value string) string {
 }
 
 func redactBytes(value []byte) []byte {
-	if !bytes.Contains(value, []byte("authorization")) &&
-		!bytes.Contains(value, []byte("Authorization")) &&
-		!bytes.Contains(value, []byte("api_key")) &&
-		!bytes.Contains(value, []byte("token")) &&
-		!bytes.Contains(value, []byte("sk-")) &&
-		!bytes.Contains(value, []byte("SECRET")) &&
-		!bytes.Contains(value, []byte("secret")) {
-		return value
-	}
 	return []byte(redactString(string(value)))
 }
 

@@ -181,9 +181,27 @@ func ScoreTask(outcome TaskOutcome) TaskScore {
 	result.QualityDetail = qualityDetail
 
 	limit := float64(outcome.Task.TimeoutSeconds)
-	measured := primary.BuildDuration.Seconds()
-	for _, run := range primary.Runs {
-		measured += run.Duration.Seconds()
+	primaryMeasured := measuredSeconds(primary)
+	primaryExecuted := primary.BuildSucceeded &&
+		!primary.TimedOut &&
+		len(primary.Runs) == len(outcome.Task.Runs)
+	var executedMeasurements []float64
+	for _, attempt := range outcome.Attempts {
+		if attempt.BuildSucceeded &&
+			!attempt.TimedOut &&
+			len(attempt.Runs) == len(outcome.Task.Runs) {
+			executedMeasurements = append(executedMeasurements, measuredSeconds(attempt))
+		}
+	}
+	measured := primaryMeasured
+	if primaryExecuted && len(executedMeasurements) > 0 {
+		sort.Float64s(executedMeasurements)
+		middle := len(executedMeasurements) / 2
+		if len(executedMeasurements)%2 == 0 {
+			measured = (executedMeasurements[middle-1] + executedMeasurements[middle]) / 2
+		} else {
+			measured = executedMeasurements[middle]
+		}
 	}
 	ratio := 0.0
 	if limit > 0 {
@@ -195,7 +213,7 @@ func ScoreTask(outcome TaskOutcome) TaskScore {
 		Ratio:     round2(ratio),
 	}
 	switch {
-	case primary.TimedOut || (limit > 0 && ratio > 1):
+	case !primaryExecuted || primary.TimedOut || (limit > 0 && (primaryMeasured > limit || ratio > 1)):
 		result.Components.Efficiency = 0
 	case limit <= 0:
 		result.Components.Efficiency = 10
@@ -215,7 +233,7 @@ func ScoreTask(outcome TaskOutcome) TaskScore {
 		allChecksPassed &&
 		exitCodesCorrect
 
-	exceededHardLimit := limit > 0 && measured > limit
+	exceededHardLimit := limit > 0 && primaryMeasured > limit
 	if exceededHardLimit {
 		result.Passed = false
 		result.Components.Contract = 0
@@ -235,6 +253,14 @@ func ScoreTask(outcome TaskOutcome) TaskScore {
 		result.Failure = classifyFailure(primary)
 	}
 	return result
+}
+
+func measuredSeconds(attempt AttemptOutcome) float64 {
+	measured := attempt.BuildDuration.Seconds()
+	for _, run := range attempt.Runs {
+		measured += run.Duration.Seconds()
+	}
+	return measured
 }
 
 func countPassedChecks(attempt AttemptOutcome) int {
@@ -282,7 +308,9 @@ func exactOutputMatched(spec task.Task, attempt AttemptOutcome) bool {
 	hasExact := false
 	for _, run := range attempt.Runs {
 		for _, check := range run.Checks {
-			if check.Type != task.CheckStdoutEquals && check.Type != task.CheckStderrEquals {
+			if check.Type != task.CheckStdoutEquals &&
+				check.Type != task.CheckStdoutExact &&
+				check.Type != task.CheckStderrEquals {
 				continue
 			}
 			hasExact = true
@@ -411,19 +439,33 @@ type DifficultyAggregate struct {
 
 // AggregateScores computes weighted test score and pass rates. scores must
 // contain one entry per attempted task, using the first attempt as primary.
-// taskPassAtK maps task ID to whether any attempt passed.
-func AggregateScores(scores []TaskScore, totalTasks int, passAtK map[string]bool) Aggregate {
+// tasks is the complete set of selected tasks; unattempted tasks contribute
+// zero to the weighted test score but remain in the denominator. taskPassAtK
+// maps task ID to whether any attempt passed.
+func AggregateScores(scores []TaskScore, tasks []task.Task, passAtK map[string]bool) Aggregate {
 	aggregate := Aggregate{
-		TotalTasks:      totalTasks,
+		TotalTasks:      len(tasks),
 		TasksAttempted:  len(scores),
 		ByDifficulty:    make(map[string]DifficultyAggregate),
 		FailureTaxonomy: emptyFailureTaxonomy(),
 	}
-	if totalTasks < len(scores) {
+	if aggregate.TotalTasks < len(scores) {
 		aggregate.TotalTasks = len(scores)
 	}
 
+	selected := make(map[string]bool, len(tasks))
 	var weightedSum, weightSum float64
+	for _, spec := range tasks {
+		if spec.ID != "" {
+			selected[spec.ID] = true
+		}
+		weight := spec.Difficulty.Weight()
+		if weight <= 0 {
+			weight = 1
+		}
+		weightSum += float64(weight)
+	}
+
 	var taskScores []float64
 
 	for _, score := range scores {
@@ -433,7 +475,10 @@ func AggregateScores(scores []TaskScore, totalTasks int, passAtK map[string]bool
 			weight = 1
 		}
 		weightedSum += float64(weight) * score.Score
-		weightSum += float64(weight)
+		if !selected[score.TaskID] {
+			selected[score.TaskID] = true
+			weightSum += float64(weight)
+		}
 
 		if score.Passed {
 			aggregate.TasksPassed++
@@ -489,8 +534,8 @@ func AggregateScores(scores []TaskScore, totalTasks int, passAtK map[string]bool
 		aggregate.PassRate = round4(float64(aggregate.TasksPassed) / float64(aggregate.TotalTasks))
 		aggregate.PassAt1 = aggregate.PassRate
 		passedAtK := 0
-		for _, passed := range passAtK {
-			if passed {
+		for id, passed := range passAtK {
+			if passed && (len(tasks) == 0 || selected[id]) {
 				passedAtK++
 			}
 		}
