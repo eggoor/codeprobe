@@ -1,0 +1,183 @@
+# Results and scoring
+
+A run creates exactly one timestamped directory under `results/<model_name>/`.
+Existing runs are never overwritten. The timestamp is the UTC start of metadata
+collection in ISO 8601 form (`YYYY-MM-DDTHH:MM:SSZ`); collisions gain fractional
+seconds.
+
+```text
+results/<model_name>/<timestamp>/
+├── run.json                  # index, settings, aggregates, scores, artifacts
+├── summary.md                # human-readable report
+├── metadata-score.json       # metadata completeness detail
+├── testee/
+│   ├── environment.json
+│   ├── model.json
+│   └── server.json
+├── examiner/
+│   ├── environment.json
+│   ├── model.json
+│   ├── server.json
+│   └── stats.json
+├── tasks/<task-id>/
+│   ├── prompt.md
+│   ├── response.md
+│   ├── code/                 # submitted project, exactly as received
+│   ├── build.log
+│   ├── test.log
+│   ├── timing.json
+│   ├── score.json
+│   └── notes.md
+└── raw/
+    ├── commands/             # host and toolchain probes
+    ├── server/               # /models, /health, /props, /metrics evidence
+    └── model/                # file listings, hashes, headers
+```
+
+Secondary attempts live under `tasks/<task-id>/attempts/<n>/`. The first
+attempt is authoritative for the task score; pass@K succeeds when any attempt
+passes.
+
+## Order of operations
+
+1. Create the run directory.
+2. Validate the model registry, task catalog, and selected tasks.
+3. Collect testee environment, model, and server metadata; write raw evidence.
+4. Collect examiner environment/model/server metadata.
+5. Score metadata and write `metadata-score.json` and the initial `run.json`.
+6. Preflight the execution backend and inference provider.
+7. Run the untimed warm-up request (unless disabled).
+8. Run tasks in catalog order, writing artifacts after every task.
+9. Aggregate measurements, compute scores and run quality, write `run.json`,
+   `summary.md`, and final `examiner/stats.json`.
+
+No testee prompt is sent before step 3 completes.
+
+## `run.json`
+
+The top-level document contains:
+
+- `schema_version`, `status` (`running`, `completed`, `failed`), and `error`.
+- `model_name` and `model_dir`; the name must match both `models/` and
+  `results/`.
+- start/end timestamps and wall-time breakdown: `total_wall_s`,
+  `metadata_collection_s`, `benchmark_wall_s`, `scoring_wall_s`.
+- `settings`: attempts, seed, streaming, max tokens, temperature, top-p, top-k,
+  target framework, provider, model ID, redacted base URL, backend details,
+  evaluation profile, warm-up flag, and system-prompt hash.
+- `tokens`, `timing`, `throughput`, `reliability`, `resources`, and `derived`
+  aggregates.
+- `warmup`: the untimed request and its measurements.
+- `scores`: overall, test, metadata completeness, run quality, confidence,
+  provisional flag, pass@1/pass@K, per-difficulty breakouts, run-quality detail,
+  and tie-break inputs.
+- `artifacts`: relative paths to every standard artifact.
+
+Unknown resource values are `null`. They are never replaced with guesses.
+
+## Task scoring
+
+Each task has four components:
+
+| Component | Points | Rule |
+|---|---:|---|
+| Acceptance | 70 | `70 * passed_checks / total_checks`. `passed` requires every check. |
+| Build and contract | 10 | Build success (4), exit codes (2), normalized stdout/stderr (2), source policy and no forbidden dependencies (2). |
+| Code quality | 10 | Start at 10; subtract for compiler warnings, dead code, formatting, and unhandled edge cases. |
+| Efficiency | 10 | Runtime relative to the task limit: ≤25% = 10, ≤50% = 7, ≤75% = 4, ≤100% = 1, >100% = 0. |
+
+`task_score = acceptance + contract + quality + efficiency`, clamped to 0–100.
+A failed task is capped at 69. If a task declares a hard time limit, exceeding
+it fails the contract component and the task cannot pass.
+
+The test score is the difficulty-weighted mean over all selected tasks:
+
+```text
+test_score = sum(weight_i * task_score_i) / sum(weight_i)
+```
+
+Unattempted tasks count as zero. The overall score equals the test score.
+Metadata completeness and run quality are diagnostics and are not added.
+
+## Metadata completeness
+
+`metadata-score.json` scores collection quality, not model quality:
+
+| Area | Points |
+|---|---:|
+| Environment | 30 |
+| Model | 40 |
+| Server | 30 |
+
+Each item is `present`, `unavailable`, or `missing`. Full credit requires saved
+evidence. A documented unavailable value earns half credit; an unattempted or
+missing value earns zero. An explicit absence (for example no GPU, or zero swap)
+counts as present when backed by evidence.
+
+## Run quality
+
+Run quality scores trustworthiness:
+
+| Area | Points |
+|---|---:|
+| Timing and token completeness | 30 |
+| Environment control | 20 |
+| Reproducibility | 20 |
+| Reliability | 15 |
+| Artifact completeness | 15 |
+
+The same full/half/zero rule applies. Examiner self-information is part of
+artifact completeness.
+
+## Confidence and provisional results
+
+- `confidence = high` when metadata completeness and run quality are both ≥ 90.
+- `confidence = medium` when both are ≥ 70.
+- Otherwise `confidence = low`.
+- `provisional = true` when either diagnostic is below 70.
+
+A provisional score is still saved, but `summary.md` labels it clearly. Equal
+overall scores are tie-broken by the difficulty-weighted hard-task score, then
+metadata completeness, then lower benchmark wall time.
+
+## Timing and throughput
+
+Durations are seconds unless the field ends in `_ms`; sizes are bytes; rates are
+tokens per second.
+
+- `ttft_ms`: time from request send to the first streamed text token.
+- `prefill_ms`: server-reported prompt processing, or TTFT marked as estimated.
+- `decode_ms`: first token to last token.
+- `prompt_tokens_per_s`: aggregate prompt tokens divided by aggregate prefill
+  seconds.
+- `generation_tokens_per_s`: aggregate completion tokens divided by aggregate
+  decode seconds.
+- `end_to_end_tokens_per_s`: total tokens divided by benchmark wall time.
+- Per-request distributions include count, mean, median, p95, min, max, and
+  population standard deviation.
+
+Rates are computed from totals over total seconds, never by averaging
+per-request rates. Token counts are server-reported when available; otherwise
+CodeProbe labels an estimate. Sources are never mixed silently.
+
+## Inspecting results
+
+```sh
+codeprobe results list my-model
+codeprobe results latest my-model
+codeprobe results validate results/my-model
+codeprobe results compare --model my-model
+codeprobe results compare results/my-model/2026-12-16T12:00:00Z \
+                          results/my-model/2026-12-17T09:30:00Z
+```
+
+`results validate` checks the model-name/path match, timestamp format, JSON
+validity, UTF-8, required artifacts, score ranges, and per-task consistency.
+`results compare` renders a Markdown table ordered by run start time.
+
+## Failure runs
+
+A run that fails before a model score is assigned still keeps its preflight
+metadata and evidence. `run.json` records `status: failed` and the error,
+`summary.md` explains the failure, and no model score is written. Do not treat
+a failed run as a zero-score model result.

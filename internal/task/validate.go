@@ -3,6 +3,7 @@ package task
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -35,6 +36,117 @@ func Validate(task Task) error {
 		problems = append(problems, "timeout must be positive")
 	}
 
+	for i, run := range task.Runs {
+		if err := validateRun(run); err != nil {
+			problems = append(problems, fmt.Sprintf("run %d: %v", i+1, err))
+		}
+	}
+	if err := validateSourcePolicy(task.SourcePolicy); err != nil {
+		problems = append(problems, err.Error())
+	}
+
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// ValidateExecutable checks the additional information required to actually
+// evaluate a task. It is separate from Validate so callers can use Task as a
+// lightweight catalog record.
+func ValidateExecutable(task Task) error {
+	var problems []string
+	if err := Validate(task); err != nil {
+		problems = append(problems, err.Error())
+	}
+	if strings.TrimSpace(task.Prompt) == "" {
+		problems = append(problems, "task prompt is required")
+	}
+	if strings.TrimSpace(task.BuildCommand) == "" {
+		problems = append(problems, "build command is required")
+	}
+	if len(task.Runs) == 0 {
+		problems = append(problems, "at least one execution run is required")
+	}
+	if countChecks(task) == 0 {
+		problems = append(problems, "at least one deterministic check is required")
+	}
+
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// Checks returns all deterministic checks in execution order.
+func (t Task) Checks() []Check {
+	var checks []Check
+	for _, run := range t.Runs {
+		checks = append(checks, run.Checks...)
+	}
+	return checks
+}
+
+// CheckCount returns the total number of deterministic checks.
+func (t Task) CheckCount() int {
+	return countChecks(t)
+}
+
+func countChecks(task Task) int {
+	count := 0
+	for _, run := range task.Runs {
+		count += len(run.Checks)
+	}
+	return count
+}
+
+func validateRun(run RunSpec) error {
+	var problems []string
+	if strings.TrimSpace(run.Name) == "" {
+		problems = append(problems, "name is required")
+	}
+	if strings.TrimSpace(run.Command) == "" {
+		problems = append(problems, "command is required")
+	}
+	if run.TimeoutSeconds < 0 {
+		problems = append(problems, "timeout cannot be negative")
+	}
+	if len(run.Checks) == 0 {
+		problems = append(problems, "at least one check is required")
+	}
+	seen := make(map[string]bool)
+	for _, check := range run.Checks {
+		if seen[check.Name] {
+			problems = append(problems, fmt.Sprintf("duplicate check name %q", check.Name))
+		}
+		seen[check.Name] = true
+		if err := check.Validate(); err != nil {
+			problems = append(problems, err.Error())
+		}
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+func validateSourcePolicy(policy SourcePolicy) error {
+	var problems []string
+	if policy.MaxFiles < 0 {
+		problems = append(problems, "source policy max_files cannot be negative")
+	}
+	if policy.MaxBytes < 0 {
+		problems = append(problems, "source policy max_bytes cannot be negative")
+	}
+	for _, pattern := range policy.ForbiddenPatterns {
+		if pattern == "" {
+			problems = append(problems, "source policy contains an empty forbidden pattern")
+			continue
+		}
+		if _, err := regexp.Compile(pattern); err != nil {
+			problems = append(problems, fmt.Sprintf("invalid source policy pattern %q: %v", pattern, err))
+		}
+	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
 	}

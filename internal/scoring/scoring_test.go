@@ -1,0 +1,160 @@
+package scoring
+
+import (
+	"testing"
+	"time"
+
+	"github.com/eggoor/codeprobe/internal/task"
+)
+
+func passingTask() task.Task {
+	zero := 0
+	return task.Task{
+		ID:             "task-001-demo",
+		Title:          "Demo",
+		Difficulty:     task.DifficultyEasy,
+		Language:       "csharp",
+		TimeoutSeconds: 60,
+		Runs: []task.RunSpec{{
+			Name:    "run",
+			Command: "dotnet run",
+			Checks: []task.Check{
+				{Name: "exit", Type: task.CheckExitCode, ExitCode: &zero},
+				{Name: "output", Type: task.CheckStdoutEquals, Value: "ok"},
+			},
+		}},
+	}
+}
+
+func passingAttempt() AttemptOutcome {
+	zero := 0
+	checkPass := CheckOutcome{Name: "exit", Type: task.CheckExitCode, Passed: true}
+	outputPass := CheckOutcome{Name: "output", Type: task.CheckStdoutEquals, Passed: true}
+	return AttemptOutcome{
+		BuildSucceeded: true,
+		Runs: []RunOutcome{{
+			Name:     "run",
+			ExitCode: zero,
+			Checks:   []CheckOutcome{checkPass, outputPass},
+		}},
+		Duration: 5 * time.Second,
+		Failure:  FailureNone,
+	}
+}
+
+func TestScoreTaskPerfect(t *testing.T) {
+	score := ScoreTask(TaskOutcome{Task: passingTask(), Attempts: []AttemptOutcome{passingAttempt()}})
+	if !score.Passed {
+		t.Fatalf("Passed = false, want true (failure %s)", score.Failure)
+	}
+	if score.Score != 100 {
+		t.Fatalf("Score = %v, want 100; components %+v", score.Score, score.Components)
+	}
+	if score.Components.Acceptance != 70 {
+		t.Errorf("acceptance = %v, want 70", score.Components.Acceptance)
+	}
+}
+
+func TestScoreTaskFailureCapped(t *testing.T) {
+	attempt := passingAttempt()
+	attempt.Runs[0].Checks[1].Passed = false
+	score := ScoreTask(TaskOutcome{Task: passingTask(), Attempts: []AttemptOutcome{attempt}})
+	if score.Passed {
+		t.Fatal("Passed = true, want false")
+	}
+	if score.Score > 69 {
+		t.Fatalf("Score = %v, want <= 69", score.Score)
+	}
+	if score.Failure != FailureWrongOutput {
+		t.Errorf("Failure = %q, want %q", score.Failure, FailureWrongOutput)
+	}
+}
+
+func TestScoreTaskBuildFailure(t *testing.T) {
+	attempt := passingAttempt()
+	attempt.BuildSucceeded = false
+	attempt.Failure = FailureBuildError
+	attempt.Runs[0].Checks = nil
+	score := ScoreTask(TaskOutcome{Task: passingTask(), Attempts: []AttemptOutcome{attempt}})
+	if score.Passed {
+		t.Fatal("Passed = true, want false")
+	}
+	if score.Components.Contract != 2 {
+		t.Errorf("contract = %v, want 2 (source policy only)", score.Components.Contract)
+	}
+	if score.Failure != FailureBuildError {
+		t.Errorf("Failure = %q, want build_error", score.Failure)
+	}
+}
+
+func TestAggregateScoresUsesDifficultyWeights(t *testing.T) {
+	scores := []TaskScore{
+		{TaskID: "easy", Difficulty: task.DifficultyTrivial, Weight: 1, Score: 100, Passed: true, Failure: FailureNone},
+		{TaskID: "hard", Difficulty: task.DifficultyMedium, Weight: 4, Score: 50, Passed: false, Failure: FailureWrongOutput},
+	}
+	aggregate := AggregateScores(scores, 2, map[string]bool{"easy": true, "hard": false})
+	if aggregate.TestScore != (100*1+50*4)/5.0 {
+		t.Fatalf("TestScore = %v", aggregate.TestScore)
+	}
+	if aggregate.PassAt1 != 0.5 {
+		t.Errorf("PassAt1 = %v, want 0.5", aggregate.PassAt1)
+	}
+	if aggregate.FailureTaxonomy[FailureWrongOutput] != 1 {
+		t.Errorf("failure taxonomy = %+v", aggregate.FailureTaxonomy)
+	}
+}
+
+func TestAggregateScoresCountsUnattemptedAsZero(t *testing.T) {
+	scores := []TaskScore{{TaskID: "a", Difficulty: task.DifficultyEasy, Weight: 2, Score: 100, Passed: true, Failure: FailureNone}}
+	aggregate := AggregateScores(scores, 2, map[string]bool{"a": true})
+	if aggregate.PassAt1 != 0.5 {
+		t.Errorf("PassAt1 = %v, want 0.5", aggregate.PassAt1)
+	}
+	if aggregate.TestScore != 100 {
+		t.Errorf("TestScore = %v, want 100 over attempted tasks", aggregate.TestScore)
+	}
+}
+
+func TestRunQualityAppliesHalfCreditForDocumentedGap(t *testing.T) {
+	report := RunQuality([]QualityItem{
+		{Area: "timing", Name: "present", Points: 10, Status: QualityPresent},
+		{Area: "timing", Name: "unavailable", Points: 10, Status: QualityUnavailable, Reason: "not exposed"},
+		{Area: "timing", Name: "unavailable-no-reason", Points: 10, Status: QualityUnavailable},
+		{Area: "timing", Name: "missing", Points: 10, Status: QualityMissing},
+	})
+	if report.EarnedPoints != 15 {
+		t.Fatalf("earned = %v, want 15", report.EarnedPoints)
+	}
+	if report.Score != 37.5 {
+		t.Fatalf("score = %v, want 37.5", report.Score)
+	}
+}
+
+func TestFinalizeScoresConfidenceAndProvisional(t *testing.T) {
+	aggregate := Aggregate{
+		TotalTasks:   1,
+		TasksPassed:  1,
+		PassAt1:      1,
+		PassAtK:      1,
+		TestScore:    90,
+		ByDifficulty: map[string]DifficultyAggregate{},
+	}
+	scores := []TaskScore{{
+		TaskID: "a", Difficulty: task.DifficultyHard, Weight: 8, Score: 90, Passed: true,
+	}}
+	result := FinalizeScores(aggregate, 95, 95, time.Minute, scores)
+	if result.Confidence != "high" {
+		t.Errorf("confidence = %q, want high", result.Confidence)
+	}
+	if result.Provisional {
+		t.Error("provisional = true, want false")
+	}
+	if result.TieBreak.HardTaskScore != 90 {
+		t.Errorf("hard task score = %v, want 90", result.TieBreak.HardTaskScore)
+	}
+
+	low := FinalizeScores(aggregate, 60, 60, time.Minute, scores)
+	if low.Confidence != "low" || !low.Provisional {
+		t.Errorf("low result = confidence %q provisional %t", low.Confidence, low.Provisional)
+	}
+}
