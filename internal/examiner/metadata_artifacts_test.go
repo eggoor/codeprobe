@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eggoor/codeprobe/internal/metadata"
 	"github.com/eggoor/codeprobe/internal/results"
@@ -255,5 +256,28 @@ func TestRenderSummaryReportsExaminerServerSharing(t *testing.T) {
 	summary = r.renderSummary(scoring.QualityReport{})
 	if !strings.Contains(summary, "examiner inference server endpoint was not configured") {
 		t.Error("summary does not explain missing examiner server metadata")
+	}
+}
+
+func TestWriteMetadataArtifactsPropagatesExaminerServerFailure(t *testing.T) {
+	runDir, err := results.Create(t.TempDir(), "fake-model", time.Now())
+	if err != nil {
+		t.Fatalf("create run directory: %v", err)
+	}
+	blocked := filepath.Join(runDir.Path, "examiner", "server.json")
+	if err := os.MkdirAll(blocked, 0o755); err != nil {
+		t.Fatalf("create blocking directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(blocked, "keep"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("populate blocking directory: %v", err)
+	}
+
+	r := &runner{runDir: runDir}
+	err = r.writeMetadataArtifacts(metadata.ExaminerModel{})
+	if err == nil {
+		t.Fatal("writeMetadataArtifacts() succeeded despite a blocked examiner/server.json")
+	}
+	if !strings.Contains(err.Error(), "examiner/server.json") {
+		t.Fatalf("writeMetadataArtifacts() error = %v, want examiner/server.json context", err)
 	}
 }
