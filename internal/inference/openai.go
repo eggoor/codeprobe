@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -90,7 +91,52 @@ type openAIChatResponse struct {
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage openAIUsage `json:"usage"`
+	Usage   openAIUsage     `json:"usage"`
+	Timings json.RawMessage `json:"timings"`
+}
+
+// parseServerTimings decodes an optional server timings object. Invalid,
+// missing, or negative values are left unknown; an unexpected JSON shape
+// yields nil instead of an error.
+func parseServerTimings(raw json.RawMessage) *ServerTimings {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+
+	var payload struct {
+		PromptMS    json.RawMessage `json:"prompt_ms"`
+		PredictedMS json.RawMessage `json:"predicted_ms"`
+		QueueMS     json.RawMessage `json:"queue_ms"`
+	}
+	if err := json.Unmarshal(trimmed, &payload); err != nil {
+		return nil
+	}
+
+	timings := &ServerTimings{
+		PromptMS:    parseTimingValue(payload.PromptMS),
+		PredictedMS: parseTimingValue(payload.PredictedMS),
+		QueueMS:     parseTimingValue(payload.QueueMS),
+	}
+	if timings.PromptMS == nil && timings.PredictedMS == nil && timings.QueueMS == nil {
+		return nil
+	}
+	return timings
+}
+
+func parseTimingValue(raw json.RawMessage) *float64 {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	var value float64
+	if err := json.Unmarshal(trimmed, &value); err != nil {
+		return nil
+	}
+	if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+		return nil
+	}
+	return &value
 }
 
 type openAIUsage struct {
@@ -169,6 +215,7 @@ func (p *OpenAICompatibleProvider) Generate(ctx context.Context, request Request
 		CachedPromptTokens: result.Usage.PromptTokensDetails.CachedTokens,
 		FinishReason:       result.Choices[0].FinishReason,
 		Duration:           time.Since(start),
+		Timings:            parseServerTimings(result.Timings),
 	}, nil
 }
 

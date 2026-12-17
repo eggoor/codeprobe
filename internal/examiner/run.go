@@ -323,6 +323,9 @@ func (r *runner) execute(ctx context.Context) error {
 	if image := r.record.Settings.BackendDetails["image"]; image != "" {
 		r.record.Settings.DockerImage = image
 	}
+	if err := r.verifyToolchain(ctx); err != nil {
+		return fmt.Errorf("execution toolchain is not ready: %w", err)
+	}
 
 	r.provider, err = inference.NewOpenAICompatibleProvider(inference.OpenAIConfig{
 		BaseURL:     baseURL,

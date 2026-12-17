@@ -40,6 +40,18 @@ type RunRecord struct {
 	Warmup              *Warmup                 `json:"warmup,omitempty"`
 	Scores              *scoring.Scores         `json:"scores"`
 	Artifacts           Artifacts               `json:"artifacts"`
+	SkippedTasks        []string                `json:"skipped_tasks,omitempty"`
+}
+
+// StackRecord identifies the language stack used for a run.
+type StackRecord struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name,omitempty"`
+	Language    string `json:"language,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Toolchain   string `json:"toolchain,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Adapter     string `json:"adapter,omitempty"`
 }
 
 // Settings records the fixed evaluation profile and execution configuration.
@@ -61,6 +73,8 @@ type Settings struct {
 	EvaluationProfile  string            `json:"evaluation_profile"`
 	Warmup             bool              `json:"warmup"`
 	SystemPromptSHA256 string            `json:"system_prompt_sha256,omitempty"`
+	Stack              *StackRecord      `json:"stack,omitempty"`
+	TaskSetSHA256      string            `json:"task_set_sha256,omitempty"`
 }
 
 // Resources records measured host/GPU resource use. Unknown values are null.

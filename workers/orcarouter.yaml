@@ -14,4 +14,4 @@
   login: macOS Keychain; service orcarouter-api-key; account $(id -un)
   limit_patterns: ['rate limit', '\b429\b', 'quota', 'usage limit reached', 'prompt is too long', 'context length exceeded', 'GitHub account eligibility']
   login_patterns: ['\b401\b', 'unauthorized', 'invalid api key']
-  max_prompt_tokens: 65536
+  max_prompt_tokens: 52428

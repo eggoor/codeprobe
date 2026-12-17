@@ -37,8 +37,20 @@ func passingAttempt() AttemptOutcome {
 			ExitCode: zero,
 			Checks:   []CheckOutcome{checkPass, outputPass},
 		}},
-		Duration: 5 * time.Second,
-		Failure:  FailureNone,
+		SourceFiles: 1,
+		Duration:    5 * time.Second,
+		Failure:     FailureNone,
+	}
+}
+
+func assertQualityDetailMatchesScore(t *testing.T, score TaskScore) {
+	t.Helper()
+	var sum float64
+	for _, value := range score.QualityDetail {
+		sum += value
+	}
+	if round2(sum) != score.Components.Quality {
+		t.Errorf("quality detail sum = %v, want %v (detail %+v)", round2(sum), score.Components.Quality, score.QualityDetail)
 	}
 }
 
@@ -53,6 +65,93 @@ func TestScoreTaskPerfect(t *testing.T) {
 	if score.Components.Acceptance != 70 {
 		t.Errorf("acceptance = %v, want 70", score.Components.Acceptance)
 	}
+	assertQualityDetailMatchesScore(t, score)
+}
+
+func TestScoreTaskNoSubmissionScoresZero(t *testing.T) {
+	attempt := AttemptOutcome{Failure: FailureRefusal}
+	score := ScoreTask(TaskOutcome{Task: passingTask(), Attempts: []AttemptOutcome{attempt}})
+	if score.Score != 0 {
+		t.Errorf("Score = %v, want 0", score.Score)
+	}
+	if score.Components != (Components{}) {
+		t.Errorf("components = %+v, want all zero", score.Components)
+	}
+	if score.ContractDetail != (ContractDetail{}) {
+		t.Errorf("contract detail = %+v, want all zero", score.ContractDetail)
+	}
+	if score.Failure != FailureRefusal {
+		t.Errorf("Failure = %q, want %q", score.Failure, FailureRefusal)
+	}
+	if score.QualityDetail["base"] != 0 {
+		t.Errorf("quality base = %v, want 0", score.QualityDetail["base"])
+	}
+	assertQualityDetailMatchesScore(t, score)
+}
+
+func TestScoreTaskPolicyViolatingSubmissionScoresZero(t *testing.T) {
+	attempt := passingAttempt()
+	attempt.BuildSucceeded = false
+	attempt.PolicyViolated = true
+	attempt.Failure = FailureBuildError
+	attempt.Runs = nil
+	score := ScoreTask(TaskOutcome{Task: passingTask(), Attempts: []AttemptOutcome{attempt}})
+	if score.Score != 0 {
+		t.Errorf("Score = %v, want 0", score.Score)
+	}
+	if score.Components != (Components{}) {
+		t.Errorf("components = %+v, want all zero", score.Components)
+	}
+	if score.ContractDetail.SourcePolicy != 0 {
+		t.Errorf("source policy = %v, want 0", score.ContractDetail.SourcePolicy)
+	}
+	if score.Components.Quality != 0 || score.QualityDetail["base"] != 0 {
+		t.Errorf("quality = %v (base %v), want 0", score.Components.Quality, score.QualityDetail["base"])
+	}
+	if score.Failure != FailureBuildError {
+		t.Errorf("Failure = %q, want %q", score.Failure, FailureBuildError)
+	}
+	assertQualityDetailMatchesScore(t, score)
+}
+
+func TestScoreTaskBuildFailureWithFilesScoresSourcePolicyOnly(t *testing.T) {
+	attempt := passingAttempt()
+	attempt.BuildSucceeded = false
+	attempt.Failure = FailureBuildError
+	attempt.Runs = nil
+	score := ScoreTask(TaskOutcome{Task: passingTask(), Attempts: []AttemptOutcome{attempt}})
+	if score.Score != 2 {
+		t.Errorf("Score = %v, want 2", score.Score)
+	}
+	if score.Components.Contract != 2 {
+		t.Errorf("contract = %v, want 2", score.Components.Contract)
+	}
+	if score.Components.Acceptance != 0 || score.Components.Efficiency != 0 {
+		t.Errorf("acceptance = %v, efficiency = %v, want 0", score.Components.Acceptance, score.Components.Efficiency)
+	}
+	if score.Components.Quality != 0 || score.QualityDetail["base"] != 0 {
+		t.Errorf("quality = %v (base %v), want 0", score.Components.Quality, score.QualityDetail["base"])
+	}
+	assertQualityDetailMatchesScore(t, score)
+}
+
+func TestScoreTaskBuildTimeoutWithFilesLosesQuality(t *testing.T) {
+	attempt := passingAttempt()
+	attempt.BuildSucceeded = false
+	attempt.TimedOut = true
+	attempt.Failure = FailureTimeout
+	attempt.Runs = nil
+	score := ScoreTask(TaskOutcome{Task: passingTask(), Attempts: []AttemptOutcome{attempt}})
+	if score.Components.Quality != 0 || score.QualityDetail["base"] != 0 {
+		t.Errorf("quality = %v (base %v), want 0", score.Components.Quality, score.QualityDetail["base"])
+	}
+	if score.Components.Contract != 2 {
+		t.Errorf("contract = %v, want 2", score.Components.Contract)
+	}
+	if score.Failure != FailureTimeout {
+		t.Errorf("Failure = %q, want %q", score.Failure, FailureTimeout)
+	}
+	assertQualityDetailMatchesScore(t, score)
 }
 
 func TestScoreTaskFailureCapped(t *testing.T) {

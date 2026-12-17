@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/eggoor/codeprobe/internal/inference"
 )
 
 func almostEqual(left, right float64) bool {
@@ -92,5 +94,54 @@ func TestEstimateTokensAndNormalizeOutput(t *testing.T) {
 	normalized := NormalizeOutput("hello\r\nworld  \r\n\r\n")
 	if normalized != "hello\nworld" {
 		t.Errorf("NormalizeOutput = %q", normalized)
+	}
+}
+
+type testEventStream struct {
+	events []inference.StreamEvent
+	index  int
+}
+
+func (s *testEventStream) Recv() (inference.StreamEvent, error) {
+	if s.index >= len(s.events) {
+		return inference.StreamEvent{Done: true}, nil
+	}
+	event := s.events[s.index]
+	s.index++
+	return event, nil
+}
+
+func (s *testEventStream) Close() error {
+	return nil
+}
+
+func TestCollectStreamKeepsLastServerTimings(t *testing.T) {
+	firstPrompt, firstPredicted := 10.0, 20.0
+	lastPrompt, lastPredicted, lastQueue := 30.0, 40.0, 5.0
+
+	stream := &testEventStream{
+		events: []inference.StreamEvent{
+			{Text: "hello", Timings: &inference.ServerTimings{PromptMS: &firstPrompt, PredictedMS: &firstPredicted}},
+			{Text: " world", Timings: &inference.ServerTimings{PromptMS: &lastPrompt, PredictedMS: &lastPredicted, QueueMS: &lastQueue}},
+			{FinishReason: "stop"},
+			{Done: true},
+		},
+	}
+
+	result, err := CollectStream(stream, time.Now())
+	if err != nil {
+		t.Fatalf("CollectStream() error = %v", err)
+	}
+	if result.ServerTimings == nil {
+		t.Fatal("ServerTimings = nil, want last reported timings")
+	}
+	if result.ServerTimings.PromptMS == nil || *result.ServerTimings.PromptMS != lastPrompt {
+		t.Errorf("PromptMS = %v, want %v", result.ServerTimings.PromptMS, lastPrompt)
+	}
+	if result.ServerTimings.PredictedMS == nil || *result.ServerTimings.PredictedMS != lastPredicted {
+		t.Errorf("PredictedMS = %v, want %v", result.ServerTimings.PredictedMS, lastPredicted)
+	}
+	if result.ServerTimings.QueueMS == nil || *result.ServerTimings.QueueMS != lastQueue {
+		t.Errorf("QueueMS = %v, want %v", result.ServerTimings.QueueMS, lastQueue)
 	}
 }

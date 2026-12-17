@@ -12,7 +12,7 @@ import (
 
 func executeResults(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: codeprobe results <list|latest|validate|compare>")
+		return fmt.Errorf("usage: codeprobe results <list|latest|validate|compare|leaderboard>")
 	}
 	switch args[0] {
 	case "list":
@@ -23,6 +23,8 @@ func executeResults(args []string) error {
 		return executeResultsValidate(args[1:])
 	case "compare":
 		return executeResultsCompare(args[1:])
+	case "leaderboard":
+		return executeResultsLeaderboard(args[1:])
 	default:
 		return fmt.Errorf("unknown results command %q", args[0])
 	}
@@ -178,6 +180,47 @@ func executeResultsCompare(args []string) error {
 		return err
 	}
 	fmt.Print(results.ComparisonTable(runs))
+	return nil
+}
+
+func executeResultsLeaderboard(args []string) error {
+	flags := flag.NewFlagSet("codeprobe results leaderboard", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	root := flags.String("root", ".", "workspace root")
+	resultsRoot := flags.String("results-root", "", "results directory (default: <root>/results)")
+	stack := flags.String("stack", "", "only show one stack ID")
+	asJSON := flags.Bool("json", false, "print the leaderboard as JSON")
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("usage: codeprobe results leaderboard [--root .] [--results-root path] [--stack id] [--json]")
+	}
+	ws, err := workspace.Discover(*root)
+	if err != nil {
+		return err
+	}
+	directory := *resultsRoot
+	if directory == "" {
+		directory = filepath.Join(ws.Root, "results")
+	} else if !filepath.IsAbs(directory) {
+		directory = filepath.Join(ws.Root, directory)
+	}
+	runs, warnings, err := results.LoadAllRuns(directory)
+	if err != nil {
+		return err
+	}
+	for _, warning := range warnings {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", warning)
+	}
+	leaderboard := results.BuildLeaderboard(runs, results.LeaderboardFilter{Stack: *stack})
+	if *asJSON {
+		return writeJSON(leaderboard)
+	}
+	fmt.Print(results.RenderLeaderboard(leaderboard))
 	return nil
 }
 

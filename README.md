@@ -28,7 +28,10 @@ the model score.
 
 - Go 1.27 or newer.
 - .NET 10 LTS SDK for the default evaluation profile (`net10.0`). Use
-  `--target-framework` to test a different installed framework.
+  `--target-framework` to test a different installed framework. Before any
+  prompt is sent to the model, the run builds and runs a small known-good
+  program with the chosen backend and target framework, and stops if that
+  preflight fails.
 - Docker for isolated execution. Docker is the default backend.
 - On macOS, `/usr/bin/sandbox-exec` is available as an explicit compatibility
   backend. It runs commands directly on the host with broad process and Mach
@@ -129,6 +132,7 @@ scripts/release.sh        # cross-compiled archives for linux, macOS and Windows
 | `codeprobe results latest <model>` | Print the newest run directory. |
 | `codeprobe results validate <path>...` | Validate run directories or a model results directory. |
 | `codeprobe results compare <path>...` | Render a Markdown comparison table. |
+| `codeprobe results leaderboard [--stack <id>] [--json]` | Render a cross-model leaderboard with repeated-run statistics. |
 | `codeprobe version` | Print build identity. |
 | `codeprobe --role <enhancer\|examiner>` | Legacy role entrypoint; prints the validated workspace. |
 

@@ -25,6 +25,13 @@ type Request struct {
 	Stop        []string
 }
 
+// ServerTimings are timings measured by the inference server. Nil fields were not reported.
+type ServerTimings struct {
+	PromptMS    *float64
+	PredictedMS *float64
+	QueueMS     *float64
+}
+
 // Response contains the result of a generation request.
 type Response struct {
 	Model              string
@@ -36,6 +43,8 @@ type Response struct {
 	FinishReason       string
 	// Duration is client-measured elapsed time for the generation request.
 	Duration time.Duration
+	// Timings are server-reported timings, when available.
+	Timings *ServerTimings
 }
 
 // StreamEvent represents one event received during generation.
@@ -47,6 +56,8 @@ type StreamEvent struct {
 	CachedPromptTokens int
 	FinishReason       string
 	Done               bool
+	// Timings are server-reported timings, when available.
+	Timings *ServerTimings
 }
 
 // Stream provides incremental generation events.

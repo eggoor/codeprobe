@@ -314,6 +314,8 @@ Each task receives a score from four components:
 | Code quality | 10 | Start at 10; subtract 2 per compiler warning (maximum 6), 2 for dead code, 1 for formatting/readability problems, and 2 per required edge case not handled. Floor at 0. |
 | Efficiency | 10 | Based on median wall time versus the task's stated limit: `<=25%` = 10, `<=50%` = 7, `<=75%` = 4, `<=100%` = 1, `>100%` = 0. If a task has no limit, award 10 when it completes under the harness default timeout and document that choice. |
 
+If there is no accepted submission (no source files and the build did not succeed), every component, every contract sub-score, and the task score are 0. If source files were submitted but the build did not succeed (including a build timeout), quality is 0 and the contract earns only the 2 source-policy points when no policy was violated.
+
 `task_score = acceptance + contract + quality + efficiency`, clamped to `0..100`. If a task states a hard time limit, exceeding it fails the contract component and `passed` must be `false`, even when the acceptance checks passed. If `passed=false`, cap `task_score` at 69 so a failed task always ranks below a fully passed task.
 
 Weight each task by difficulty so that harder tasks matter more:

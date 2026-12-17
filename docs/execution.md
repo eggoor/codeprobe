@@ -123,9 +123,18 @@ is written to `notes.md`.
 ## Failure handling
 
 A non-zero process exit is a normal result, not a backend error. Backend and
-harness errors abort the task and are recorded as infrastructure errors. Model
-failures are never retried; infrastructure retries, when they occur, are
+harness errors abort the task and are recorded as infrastructure errors.
+
+Model failures, such as context-length errors, request timeouts, and malformed
+or refused submissions, are scored as task failures and are never retried.
+Retryable inference failures (for example rate limits and transient server or
+transport errors) are retried up to 3 times after 5, 15, and 45 seconds.
+Non-retryable configuration errors, such as authentication failures, an unknown
+model, or an invalid or unsupported request, are not retried. Retries are
 counted in `run.json.reliability.retries`.
+
+A persistent infrastructure failure stops the run with status `failed`; the
+affected task is not scored as a model failure, and no model score is recorded.
 
 ## Adding another backend
 

@@ -47,6 +47,9 @@ func Validate(task Task) error {
 			problems = append(problems, fmt.Sprintf("run %d: %v", i+1, err))
 		}
 	}
+	if err := validateStarterFiles(task.StarterFiles); err != nil {
+		problems = append(problems, err.Error())
+	}
 	if err := validateSourcePolicy(task.SourcePolicy); err != nil {
 		problems = append(problems, err.Error())
 	}
@@ -68,9 +71,6 @@ func ValidateExecutable(task Task) error {
 	if strings.TrimSpace(task.Prompt) == "" {
 		problems = append(problems, "task prompt is required")
 	}
-	if strings.TrimSpace(task.BuildCommand) == "" {
-		problems = append(problems, "build command is required")
-	}
 	if len(task.Runs) == 0 {
 		problems = append(problems, "at least one execution run is required")
 	}
@@ -78,6 +78,27 @@ func ValidateExecutable(task Task) error {
 		problems = append(problems, "at least one deterministic check is required")
 	}
 
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// ValidateNeutral checks the migration-only rules for language-neutral task
+// definitions. Raw shell commands require an explicit stack ID; this is not
+// part of Validate yet because bundled tasks still use commands with StackAuto.
+func ValidateNeutral(task Task) error {
+	var problems []string
+	stackID := strings.TrimSpace(task.StackID)
+	explicit := stackID != "" && stackID != StackAuto
+	if strings.TrimSpace(task.BuildCommand) != "" && !explicit {
+		problems = append(problems, "build command requires an explicit stack_id")
+	}
+	for i, run := range task.Runs {
+		if strings.TrimSpace(run.Command) != "" && !explicit {
+			problems = append(problems, fmt.Sprintf("run %d: raw command requires an explicit stack_id", i+1))
+		}
+	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
 	}
@@ -111,8 +132,14 @@ func validateRun(run RunSpec) error {
 	if strings.TrimSpace(run.Name) == "" {
 		problems = append(problems, "name is required")
 	}
-	if strings.TrimSpace(run.Command) == "" {
-		problems = append(problems, "command is required")
+	if strings.TrimSpace(run.Command) != "" && len(run.Args) > 0 {
+		problems = append(problems, "args cannot be combined with command")
+	}
+	for _, arg := range run.Args {
+		if strings.ContainsRune(arg, '\x00') {
+			problems = append(problems, "argument must not contain a NUL byte")
+			break
+		}
 	}
 	if run.TimeoutSeconds < 0 {
 		problems = append(problems, "timeout cannot be negative")
@@ -170,6 +197,34 @@ func validCanonicalStackID(id string) bool {
 		}
 	}
 	return true
+}
+
+func validateStarterFiles(starterFiles map[string][]StarterFile) error {
+	var problems []string
+	for stackID, files := range starterFiles {
+		if !validCanonicalStackID(stackID) {
+			problems = append(problems, fmt.Sprintf("starter files stack_id %q is not a canonical stack ID", stackID))
+		}
+		seen := make(map[string]bool)
+		for _, file := range files {
+			if err := ValidateRelativePath(file.Path); err != nil {
+				problems = append(problems, fmt.Sprintf("starter file %q in stack %q: %v", file.Path, stackID, err))
+			} else {
+				lower := strings.ToLower(file.Path)
+				if seen[lower] {
+					problems = append(problems, fmt.Sprintf("starter file %q in stack %q is duplicated", file.Path, stackID))
+				}
+				seen[lower] = true
+			}
+			if strings.TrimSpace(file.Language) == "" {
+				problems = append(problems, fmt.Sprintf("starter file %q in stack %q: language is required", file.Path, stackID))
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
 }
 
 func validateStackRequirements(requirements *StackRequirements) error {

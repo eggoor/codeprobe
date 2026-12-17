@@ -90,6 +90,8 @@ Each task has four components:
 | Code quality | 10 | Start at 10; subtract for compiler warnings, dead code, formatting, and unhandled edge cases. |
 | Efficiency | 10 | Runtime relative to the task limit: ≤25% = 10, ≤50% = 7, ≤75% = 4, ≤100% = 1, >100% = 0. |
 
+If there is no accepted submission (no source files and the build did not succeed), every component, every contract sub-score, and the task score are 0. If source files were submitted but the build did not succeed (including a build timeout), quality is 0 and the contract earns only the 2 source-policy points when no policy was violated.
+
 `task_score = acceptance + contract + quality + efficiency`, clamped to 0–100.
 A failed task is capped at 69. If a task declares a hard time limit, exceeding
 it fails the contract component and the task cannot pass.
@@ -178,6 +180,35 @@ codeprobe results compare results/my-model/2026-12-16_12-00-00Z \
 `results validate` checks the model-name/path match, timestamp format, JSON
 validity, UTF-8, required artifacts, score ranges, and per-task consistency.
 `results compare` renders a Markdown table ordered by run start time.
+
+## Leaderboard
+
+```sh
+codeprobe results leaderboard
+codeprobe results leaderboard --stack go-1.27 --json
+```
+
+`results leaderboard` scans every readable `run.json` under the results root and
+renders a Markdown ranking across models. Only completed runs with scores are
+included; excluded runs are counted by reason (`failed`, `running`,
+`missing_scores`). Unreadable model directories or corrupt runs are reported as
+warnings on stderr without aborting.
+
+Runs are grouped into cohorts by stack ID and task-set hash, because scores are
+only comparable within the same stack and task set. A missing stack is shown as
+`unknown`, and a missing task-set hash is shown as `unrecorded`. Each cohort
+shows one row per model with its run count, mean overall score with sample
+standard deviation, min/max, mean pass@1, hard-task score, metadata
+completeness, run quality, benchmark wall time, lowest confidence, latest run,
+and—when measured—mean generation tokens/s and TTFT milliseconds. A `*` marks a
+model with any provisional run.
+
+Rows are ordered by mean overall score, then mean hard-task score, mean metadata
+completeness, lower mean benchmark wall time, and model name; overall ties are
+compared after rounding to two decimals. Generation tokens/s and TTFT are
+informational only: they depend on hardware and server configuration and never
+affect the rank. `--stack` restricts output to one stack ID, and `--json` emits
+the leaderboard structure.
 
 ## Failure runs
 

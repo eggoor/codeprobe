@@ -75,25 +75,34 @@ type StackRequirements struct {
 	Runtime   string `json:"runtime,omitempty"`
 }
 
+// StarterFile is a per-stack file seeded into a submission before the model
+// starts working.
+type StarterFile struct {
+	Path     string `json:"path"`
+	Language string `json:"language"`
+	Content  string `json:"content"`
+}
+
 // Task defines a language-neutral benchmark task.
 type Task struct {
-	ID                 string             `json:"id"`
-	Title              string             `json:"title"`
-	Difficulty         Difficulty         `json:"difficulty"`
-	Language           string             `json:"language"`
-	StackID            string             `json:"stack_id,omitempty"`
-	StackRequirements  *StackRequirements `json:"stack_requirements,omitempty"`
-	Description        string             `json:"description"`
-	Requirements       []string           `json:"requirements"`
-	AcceptanceCriteria []string           `json:"acceptance_criteria"`
-	Prompt             string             `json:"prompt,omitempty"`
-	BuildCommand       string             `json:"build_command,omitempty"`
-	TestCommand        string             `json:"test_command,omitempty"`
-	TimeoutSeconds     int                `json:"timeout_seconds"`
-	Constraints        []string           `json:"constraints,omitempty"`
-	EvaluationProfile  string             `json:"evaluation_profile,omitempty"`
-	Runs               []RunSpec          `json:"runs,omitempty"`
-	SourcePolicy       SourcePolicy       `json:"source_policy,omitempty"`
+	ID                 string                   `json:"id"`
+	Title              string                   `json:"title"`
+	Difficulty         Difficulty               `json:"difficulty"`
+	Language           string                   `json:"language"`
+	StackID            string                   `json:"stack_id,omitempty"`
+	StackRequirements  *StackRequirements       `json:"stack_requirements,omitempty"`
+	Description        string                   `json:"description"`
+	Requirements       []string                 `json:"requirements"`
+	AcceptanceCriteria []string                 `json:"acceptance_criteria"`
+	Prompt             string                   `json:"prompt,omitempty"`
+	BuildCommand       string                   `json:"build_command,omitempty"`
+	TestCommand        string                   `json:"test_command,omitempty"`
+	TimeoutSeconds     int                      `json:"timeout_seconds"`
+	Constraints        []string                 `json:"constraints,omitempty"`
+	EvaluationProfile  string                   `json:"evaluation_profile,omitempty"`
+	Runs               []RunSpec                `json:"runs,omitempty"`
+	StarterFiles       map[string][]StarterFile `json:"starter_files,omitempty"`
+	SourcePolicy       SourcePolicy             `json:"source_policy,omitempty"`
 
 	// SourcePath is the task definition file. It is intentionally not
 	// serialized into result artifacts because it is host-specific.
@@ -109,6 +118,25 @@ func (t Task) EffectiveStackID() string {
 		return StackAuto
 	}
 	return id
+}
+
+// SupportsStack reports whether the task can run against the given stack ID.
+// Tasks with starter files only support stacks that have starter files.
+func (t Task) SupportsStack(id string) bool {
+	effective := t.EffectiveStackID()
+	if effective != StackAuto && effective != id {
+		return false
+	}
+	if len(t.StarterFiles) == 0 {
+		return true
+	}
+	_, ok := t.StarterFiles[id]
+	return ok
+}
+
+// StarterFilesFor returns the starter files declared for a stack ID.
+func (t Task) StarterFilesFor(id string) []StarterFile {
+	return t.StarterFiles[id]
 }
 
 // Valid reports whether the difficulty is supported.

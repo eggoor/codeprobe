@@ -20,6 +20,7 @@ type CollectedStream struct {
 	Decode             time.Duration
 	InterTokenLatency  []time.Duration
 	FinishReason       string
+	ServerTimings      *inference.ServerTimings
 }
 
 // CollectStream consumes a stream, recording time to first token and
@@ -53,6 +54,9 @@ func CollectStream(stream inference.Stream, started time.Time) (CollectedStream,
 		result.CachedPromptTokens += event.CachedPromptTokens
 		if event.FinishReason != "" {
 			result.FinishReason = event.FinishReason
+		}
+		if event.Timings != nil {
+			result.ServerTimings = event.Timings
 		}
 
 		if event.Text != "" {

@@ -1,6 +1,9 @@
 package stack
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // AdapterInfo identifies an adapter and the canonical stack it implements.
 type AdapterInfo struct {
@@ -96,4 +99,62 @@ type EnvironmentRequirements struct {
 // environment requirements.
 type EnvironmentRequirementsProvider interface {
 	EnvironmentRequirements() EnvironmentRequirements
+}
+
+// SystemPrompter supplies the default system prompt for a stack.
+type SystemPrompter interface {
+	SystemPrompt(resolved Resolved) string
+}
+
+// CommandProvider supplies trusted shell commands. BuildCommand may return ""
+// when the stack has no build or check step.
+type CommandProvider interface {
+	BuildCommand(resolved Resolved) (string, error)
+	RunCommand(resolved Resolved, args []string) (string, error)
+}
+
+// Canary is a known-good program that proves that the toolchain works.
+type Canary struct {
+	Files  map[string]string // relative path -> content
+	Marker string            // first stdout line
+}
+
+// CanaryProvider supplies a canary program. stdout must be Marker on line 1
+// and the toolchain/runtime version on line 2.
+type CanaryProvider interface {
+	Canary(resolved Resolved) (Canary, error)
+}
+
+// BuildReport summarises compiler output.
+type BuildReport struct {
+	Warnings int
+	Errors   int
+	DeadCode bool
+}
+
+// BuildLogParser parses compiler output into a build report.
+type BuildLogParser interface {
+	ParseBuildLog(log string) BuildReport
+}
+
+// ImageProvider supplies the default container image.
+type ImageProvider interface {
+	DefaultImage(resolved Resolved) string
+}
+
+// ExecutableAdapter is an adapter that can be benchmarked end to end.
+type ExecutableAdapter interface {
+	Adapter
+	SystemPrompter
+	PromptGenerator
+	CommandProvider
+	CanaryProvider
+	BuildLogParser
+	ImageProvider
+	SourcePolicyProvider
+}
+
+// QuoteShellArg quotes one argument for /bin/sh using single quotes.
+func QuoteShellArg(arg string) string {
+	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 }

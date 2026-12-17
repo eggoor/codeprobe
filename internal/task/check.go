@@ -33,11 +33,12 @@ type Check struct {
 
 // RunSpec describes one command executed against a submitted project.
 type RunSpec struct {
-	Name           string  `json:"name"`
-	Command        string  `json:"command"`
-	TimeoutSeconds int     `json:"timeout_seconds,omitempty"`
-	Stdin          string  `json:"stdin,omitempty"`
-	Checks         []Check `json:"checks"`
+	Name           string   `json:"name"`
+	Command        string   `json:"command,omitempty"`
+	Args           []string `json:"args,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	Stdin          string   `json:"stdin,omitempty"`
+	Checks         []Check  `json:"checks"`
 }
 
 // SourcePolicy constrains files accepted from a model response.

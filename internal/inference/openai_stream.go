@@ -22,7 +22,8 @@ type openAIStreamChunk struct {
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage *openAIUsage `json:"usage"`
+	Usage   *openAIUsage    `json:"usage"`
+	Timings json.RawMessage `json:"timings"`
 }
 
 type openAIStream struct {
@@ -196,6 +197,8 @@ func (s *openAIStream) decodeEvent(data string) (StreamEvent, error) {
 		event.Text = chunk.Choices[0].Delta.Content
 		event.FinishReason = chunk.Choices[0].FinishReason
 	}
+
+	event.Timings = parseServerTimings(chunk.Timings)
 
 	return event, nil
 }

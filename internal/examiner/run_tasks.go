@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/eggoor/codeprobe/internal/execution"
 	"github.com/eggoor/codeprobe/internal/inference"
 	"github.com/eggoor/codeprobe/internal/measurement"
+	"github.com/eggoor/codeprobe/internal/metadata"
 	"github.com/eggoor/codeprobe/internal/results"
 	"github.com/eggoor/codeprobe/internal/scoring"
 	"github.com/eggoor/codeprobe/internal/task"
@@ -21,21 +23,39 @@ import (
 
 var refusalPattern = regexp.MustCompile(`(?i)\b(i (?:can't|cannot|won't|will not|am unable)|sorry,? but|as an ai)\b`)
 
+// requestRetryDelays overrides the retry backoff schedule in tests. A nil
+// slice selects defaultRetryDelays.
+var requestRetryDelays []time.Duration
+
 // attemptRecord holds everything measured for one generation and evaluation
 // attempt.
 type attemptRecord struct {
-	attempt       int
-	response      string
-	responseBytes int
-	metrics       measurement.RequestMetrics
-	extractionErr error
-	files         []execution.SourceFile
-	sourceStats   SourceStats
-	outcome       scoring.AttemptOutcome
-	buildResult   execution.Result
-	runResults    []execution.Result
-	checks        []scoring.CheckOutcome
-	notes         []string
+	attempt        int
+	response       string
+	responseBytes  int
+	metrics        measurement.RequestMetrics
+	failedRequests []measurement.RequestMetrics
+	extractionErr  error
+	files          []execution.SourceFile
+	sourceStats    SourceStats
+	outcome        scoring.AttemptOutcome
+	buildResult    execution.Result
+	runResults     []execution.Result
+	checks         []scoring.CheckOutcome
+	notes          []string
+}
+
+// requests returns the failed tries followed by the final request of this
+// attempt. retryRequest includes the final request in failed when a wait is
+// cancelled, so avoid listing it twice.
+func (record attemptRecord) requests() []measurement.RequestMetrics {
+	requests := make([]measurement.RequestMetrics, 0, len(record.failedRequests)+1)
+	requests = append(requests, record.failedRequests...)
+	if len(record.failedRequests) == 0 ||
+		record.failedRequests[len(record.failedRequests)-1].RequestIndex != record.metrics.RequestIndex {
+		requests = append(requests, record.metrics)
+	}
+	return requests
 }
 
 func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (taskRun, error) {
@@ -55,6 +75,7 @@ func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (ta
 	if attempts < 1 {
 		attempts = 1
 	}
+	retriesBefore := r.retries
 	records := make([]attemptRecord, 0, attempts)
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -69,6 +90,18 @@ func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (ta
 		}
 		record, err := r.attemptTask(ctx, spec, prompt, workspace, attempt)
 		if err != nil {
+			var infra *infrastructureError
+			if errors.As(err, &infra) {
+				records = append(records, record)
+				for _, rec := range records {
+					r.requests = append(r.requests, rec.requests()...)
+				}
+				r.record.Reliability = measurement.Aggregate(r.requests, 0, nil).Reliability
+				r.record.Reliability.Retries += r.retries
+				if r.backend != nil {
+					_ = r.saveAttemptArtifacts(spec, record)
+				}
+			}
 			return taskRun{}, err
 		}
 		r.scoringWall += record.outcome.BuildDuration + time.Duration(runSeconds(record.runResults)*float64(time.Second))
@@ -110,16 +143,19 @@ func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (ta
 		BuildWarnings:  primary.outcome.BuildWarnings,
 		BuildErrors:    primary.outcome.BuildErrors,
 		TokenSource:    measurement.TokenSourceUnavailable,
-		Retries:        r.retries,
+		Retries:        r.retries - retriesBefore,
 	}
 	for index, record := range records {
-		timing.Requests = append(timing.Requests, record.metrics)
+		requests := record.requests()
+		timing.Requests = append(timing.Requests, requests...)
+		for _, request := range requests {
+			timing.RequestWallMS = append(timing.RequestWallMS, request.RequestWallMS)
+		}
 		timing.PromptTokens += record.metrics.PromptTokens
 		timing.CompletionTokens += record.metrics.CompletionTokens
 		timing.ReasoningTokens += record.metrics.ReasoningTokens
 		timing.CachedPromptTokens += record.metrics.CachedPromptTokens
 		timing.TotalTokens += record.metrics.TotalTokens
-		timing.RequestWallMS = append(timing.RequestWallMS, record.metrics.RequestWallMS)
 		if index == 0 {
 			// Top-level task metrics describe the authoritative primary
 			// attempt; secondary attempts are reported separately below.
@@ -157,7 +193,7 @@ func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (ta
 		timing.Attempts = append(timing.Attempts, results.AttemptTiming{
 			Attempt:        index + 1,
 			TaskWallS:      round3(record.outcome.Duration.Seconds()),
-			Requests:       []measurement.RequestMetrics{record.metrics},
+			Requests:       record.requests(),
 			BuildS:         round3(record.outcome.BuildDuration.Seconds()),
 			RunS:           round3(runSeconds(record.runResults)),
 			CompileSuccess: record.outcome.BuildSucceeded,
@@ -190,15 +226,23 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 	started := time.Now()
 	record := attemptRecord{attempt: attempt}
 
-	response, metrics, err := r.sendRequest(ctx, spec.ID, attempt, 0, prompt, r.opts.MaxTokens)
+	response, metrics, failed, err := retryRequest(ctx, requestRetryDelays, func(requestIndex int) (string, measurement.RequestMetrics, error) {
+		return r.sendRequest(ctx, spec.ID, attempt, requestIndex, prompt, r.opts.MaxTokens)
+	})
 	record.response = response
 	record.responseBytes = len(response)
 	record.metrics = metrics
+	record.failedRequests = failed
+	r.retries += metrics.RequestIndex
 	if err != nil {
 		if ctx.Err() != nil {
 			return record, ctx.Err()
 		}
 		record.notes = append(record.notes, "inference request failed: "+err.Error())
+		var infra *infrastructureError
+		if errors.As(err, &infra) {
+			return record, fmt.Errorf("task %s: %w", spec.ID, err)
+		}
 		record.outcome.Failure = responseFailure(response, metrics.FinishReason)
 		switch {
 		case errors.Is(err, inference.ErrContextLength):
@@ -375,16 +419,20 @@ func (r *runner) sendRequest(
 		metrics.ReasoningTokens = reasoningTokens
 		metrics.CachedPromptTokens = cachedTokens
 		metrics.TokenSource = measurement.TokenSourceServer
-		if promptTokens <= 0 {
-			metrics.PromptTokens = measurement.EstimateTokens(prompt)
-			metrics.TokenSource = measurement.TokenSourceEstimate
-		}
-		if completionTokens <= 0 && text != "" {
-			metrics.CompletionTokens = measurement.EstimateTokens(text)
-			metrics.TokenSource = measurement.TokenSourceEstimate
-		}
-		if metrics.PromptTokens == 0 && metrics.CompletionTokens == 0 {
+		if requestErr != nil && promptTokens == 0 && completionTokens == 0 && reasoningTokens == 0 && cachedTokens == 0 {
 			metrics.TokenSource = measurement.TokenSourceUnavailable
+		} else {
+			if promptTokens <= 0 {
+				metrics.PromptTokens = measurement.EstimateTokens(prompt)
+				metrics.TokenSource = measurement.TokenSourceEstimate
+			}
+			if completionTokens <= 0 && text != "" {
+				metrics.CompletionTokens = measurement.EstimateTokens(text)
+				metrics.TokenSource = measurement.TokenSourceEstimate
+			}
+			if metrics.PromptTokens == 0 && metrics.CompletionTokens == 0 {
+				metrics.TokenSource = measurement.TokenSourceUnavailable
+			}
 		}
 		metrics.TotalTokens = metrics.PromptTokens + metrics.CompletionTokens
 		metrics.FinishReason = finishReason
@@ -418,6 +466,9 @@ func (r *runner) sendRequest(
 			return finish("", 0, 0, 0, 0, "", 0, 0, nil, err)
 		}
 		collected, streamErr := measurement.CollectStream(stream, started)
+		if errors.Is(streamErr, io.ErrUnexpectedEOF) && collected.FinishReason != "" {
+			streamErr = nil
+		}
 		return finish(
 			collected.Text,
 			collected.InputTokens,
@@ -452,8 +503,11 @@ func (r *runner) sendRequest(
 
 func (r *runner) performWarmup(ctx context.Context) error {
 	started := time.Now()
-	text, metrics, err := r.sendRequest(ctx, "", 0, 0,
-		"Reply with the single word: ready", 16)
+	text, metrics, _, err := retryRequest(ctx, requestRetryDelays, func(requestIndex int) (string, measurement.RequestMetrics, error) {
+		return r.sendRequest(ctx, "", 0, requestIndex,
+			"Reply with the single word: ready", 16)
+	})
+	r.retries += metrics.RequestIndex
 	warmup := &results.Warmup{
 		Performed:     true,
 		StartedAtUTC:  started.UTC().Format(time.RFC3339Nano),
@@ -539,6 +593,10 @@ func (r *runner) renderTaskNotes(spec task.Task, records []attemptRecord, score 
 		}
 		for _, note := range record.notes {
 			builder.WriteString("- note: " + note + "\n")
+		}
+		for _, failed := range record.failedRequests {
+			builder.WriteString(fmt.Sprintf("- retried request `%d`: %s\n",
+				failed.RequestIndex, singleLine(metadata.RedactString(failed.Error))))
 		}
 		for _, check := range record.checks {
 			status := "PASS"

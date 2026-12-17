@@ -156,25 +156,30 @@ func ScoreTask(outcome TaskOutcome) TaskScore {
 	allChecksPassed := result.TotalChecks > 0 && result.PassedChecks == result.TotalChecks
 	exitCodesCorrect := exitCodesCorrect(outcome.Task, primary)
 	outputMatches := exactOutputMatched(outcome.Task, primary)
-
-	result.Components.Acceptance = 70 * float64(result.PassedChecks) / float64(maxInt(result.TotalChecks, 1))
+	noSubmission := primary.SourceFiles == 0 && !primary.BuildSucceeded
 
 	if primary.BuildSucceeded {
-		result.ContractDetail.Build = 4
+		result.Components.Acceptance = 70 * float64(result.PassedChecks) / float64(maxInt(result.TotalChecks, 1))
 	}
-	if exitCodesCorrect {
-		result.ContractDetail.ExitCodes = 2
+
+	if !noSubmission {
+		if primary.BuildSucceeded {
+			result.ContractDetail.Build = 4
+		}
+		if exitCodesCorrect {
+			result.ContractDetail.ExitCodes = 2
+		}
+		if outputMatches {
+			result.ContractDetail.Output = 2
+		}
+		if !primary.PolicyViolated {
+			result.ContractDetail.SourcePolicy = 2
+		}
+		result.Components.Contract = result.ContractDetail.Build +
+			result.ContractDetail.ExitCodes +
+			result.ContractDetail.Output +
+			result.ContractDetail.SourcePolicy
 	}
-	if outputMatches {
-		result.ContractDetail.Output = 2
-	}
-	if !primary.PolicyViolated {
-		result.ContractDetail.SourcePolicy = 2
-	}
-	result.Components.Contract = result.ContractDetail.Build +
-		result.ContractDetail.ExitCodes +
-		result.ContractDetail.Output +
-		result.ContractDetail.SourcePolicy
 
 	quality, qualityDetail := scoreQuality(primary)
 	result.Components.Quality = quality
@@ -233,7 +238,7 @@ func ScoreTask(outcome TaskOutcome) TaskScore {
 		allChecksPassed &&
 		exitCodesCorrect
 
-	exceededHardLimit := limit > 0 && primaryMeasured > limit
+	exceededHardLimit := !noSubmission && limit > 0 && primaryMeasured > limit
 	if exceededHardLimit {
 		result.Passed = false
 		result.Components.Contract = 0
@@ -339,6 +344,15 @@ func exactOutputMatched(spec task.Task, attempt AttemptOutcome) bool {
 }
 
 func scoreQuality(attempt AttemptOutcome) (float64, map[string]float64) {
+	if !attempt.BuildSucceeded {
+		return 0, map[string]float64{
+			"base":       0,
+			"warnings":   0,
+			"dead_code":  0,
+			"formatting": 0,
+			"edge_cases": 0,
+		}
+	}
 	detail := map[string]float64{
 		"base":       10,
 		"warnings":   0,

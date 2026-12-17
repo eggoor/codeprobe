@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -32,8 +33,10 @@ func ParseFile(path string) (Task, error) {
 //	## Requirements
 //	## Acceptance Criteria
 //	## Execution
+//	## Starter Files
 //
-// The Execution section contains one fenced JSON block. See docs/task-format.md.
+// The Execution section contains one fenced JSON block. The optional Starter
+// Files section contains fenced file blocks. See docs/task-format.md.
 func ParseMarkdown(data []byte, sourcePath string) (Task, error) {
 	text := normalizeText(string(data))
 
@@ -57,6 +60,14 @@ func ParseMarkdown(data []byte, sourcePath string) (Task, error) {
 		return Task{}, err
 	}
 
+	var starterFiles map[string][]StarterFile
+	if starterSection, ok := sections["starter files"]; ok {
+		starterFiles, err = parseStarterFiles(starterSection)
+		if err != nil {
+			return Task{}, fmt.Errorf("parse starter files: %w", err)
+		}
+	}
+
 	prompt := strings.TrimSpace(sections["prompt"])
 	if prompt == "" {
 		return Task{}, errors.New("section '## Prompt' is required and must not be empty")
@@ -78,7 +89,6 @@ func ParseMarkdown(data []byte, sourcePath string) (Task, error) {
 	if err != nil {
 		return Task{}, fmt.Errorf("parse execution spec: %w", err)
 	}
-
 	description := strings.TrimSpace(meta.description)
 	if description == "" {
 		description = firstParagraph(prompt)
@@ -108,9 +118,10 @@ func ParseMarkdown(data []byte, sourcePath string) (Task, error) {
 		Requirements:       requirements,
 		AcceptanceCriteria: criteria,
 		Prompt:             prompt,
-		BuildCommand:       strings.TrimSpace(spec.Build.Command),
+		BuildCommand:       buildCommandFromSpec(spec),
 		TimeoutSeconds:     meta.timeoutSeconds,
 		Runs:               spec.Runs,
+		StarterFiles:       starterFiles,
 		SourcePolicy:       spec.SourcePolicy,
 		EvaluationProfile:  "default",
 		SourcePath:         sourcePath,
@@ -277,6 +288,8 @@ func splitSections(body string) (map[string]string, error) {
 	sections := make(map[string]string)
 	var current string
 	var buffer strings.Builder
+	var fenceChar byte
+	var fenceLen int
 
 	flush := func() {
 		if current == "" {
@@ -287,6 +300,24 @@ func splitSections(body string) (map[string]string, error) {
 	}
 
 	for _, line := range strings.Split(body, "\n") {
+		if fenceLen > 0 {
+			if isFenceClose(line, fenceChar, fenceLen) {
+				fenceChar, fenceLen = 0, 0
+			}
+			if current != "" {
+				buffer.WriteString(line)
+				buffer.WriteByte('\n')
+			}
+			continue
+		}
+		if ch, n, _, ok := parseFenceOpen(line); ok {
+			fenceChar, fenceLen = ch, n
+			if current != "" {
+				buffer.WriteString(line)
+				buffer.WriteByte('\n')
+			}
+			continue
+		}
 		if strings.HasPrefix(line, "## ") {
 			flush()
 			name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(line, "## ")))
@@ -306,6 +337,139 @@ func splitSections(body string) (map[string]string, error) {
 	}
 	flush()
 	return sections, nil
+}
+
+// parseFenceOpen recognizes an opening backtick or tilde fence of at least
+// three characters and returns its character, length, and trimmed info string.
+func parseFenceOpen(line string) (byte, int, string, bool) {
+	trimmed := strings.TrimLeft(line, " \t")
+	if len(trimmed) < 3 {
+		return 0, 0, "", false
+	}
+	ch := trimmed[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0, "", false
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0, "", false
+	}
+	return ch, n, strings.TrimSpace(trimmed[n:]), true
+}
+
+// isFenceClose reports whether line closes a fence of the given character and
+// minimum length. A closing fence may only contain fence characters and
+// whitespace.
+func isFenceClose(line string, ch byte, minLen int) bool {
+	trimmed := strings.TrimSpace(line)
+	if len(trimmed) < minLen {
+		return false
+	}
+	for i := 0; i < len(trimmed); i++ {
+		if trimmed[i] != ch {
+			return false
+		}
+	}
+	return true
+}
+
+func parseStarterFiles(section string) (map[string][]StarterFile, error) {
+	if strings.TrimSpace(section) == "" {
+		return nil, errors.New("section '## Starter Files' must contain at least one fenced block")
+	}
+	lines := strings.Split(section, "\n")
+	result := make(map[string][]StarterFile)
+	seen := make(map[string]bool)
+
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		ch, fenceLen, info, ok := parseFenceOpen(line)
+		if !ok {
+			if strings.TrimSpace(line) != "" {
+				return nil, fmt.Errorf("unexpected content outside starter file fence: %q", strings.TrimSpace(line))
+			}
+			continue
+		}
+		language, stackID, filePath, err := parseStarterFenceInfo(info)
+		if err != nil {
+			return nil, err
+		}
+		var content strings.Builder
+		closed := false
+		for j := i + 1; j < len(lines); j++ {
+			if isFenceClose(lines[j], ch, fenceLen) {
+				i = j
+				closed = true
+				break
+			}
+			content.WriteString(lines[j])
+			content.WriteByte('\n')
+		}
+		if !closed {
+			return nil, errors.New("unterminated fenced block in Starter Files section")
+		}
+		key := stackID + "\x00" + strings.ToLower(filePath)
+		if seen[key] {
+			return nil, fmt.Errorf("duplicate starter file %q for stack %q", filePath, stackID)
+		}
+		seen[key] = true
+		result[stackID] = append(result[stackID], StarterFile{
+			Path:     filePath,
+			Language: language,
+			Content:  content.String(),
+		})
+	}
+	if len(result) == 0 {
+		return nil, errors.New("section '## Starter Files' must contain at least one fenced block")
+	}
+	for stackID := range result {
+		files := result[stackID]
+		sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+		result[stackID] = files
+	}
+	return result, nil
+}
+
+func parseStarterFenceInfo(info string) (language, stackID, filePath string, err error) {
+	fields := strings.Fields(info)
+	if len(fields) == 0 {
+		return "", "", "", errors.New("starter file fence requires a language, stack, and file attribute")
+	}
+	language = fields[0]
+	attributes := make(map[string]string)
+	for _, field := range fields[1:] {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok || key == "" || value == "" {
+			return "", "", "", fmt.Errorf("invalid starter file fence attribute %q", field)
+		}
+		switch key {
+		case "stack", "file":
+			if _, exists := attributes[key]; exists {
+				return "", "", "", fmt.Errorf("duplicate starter file fence attribute %q", key)
+			}
+			attributes[key] = value
+		default:
+			return "", "", "", fmt.Errorf("unknown starter file fence attribute %q", key)
+		}
+	}
+	stackID = attributes["stack"]
+	if stackID == "" {
+		return "", "", "", errors.New("starter file fence requires a stack attribute")
+	}
+	if !validCanonicalStackID(stackID) {
+		return "", "", "", fmt.Errorf("starter file fence stack %q is not a canonical stack ID", stackID)
+	}
+	filePath = attributes["file"]
+	if filePath == "" {
+		return "", "", "", errors.New("starter file fence requires a file attribute")
+	}
+	if err := ValidateRelativePath(filePath); err != nil {
+		return "", "", "", fmt.Errorf("starter file fence has invalid file path: %w", err)
+	}
+	return language, stackID, filePath, nil
 }
 
 func parseListSection(text, name string) ([]string, error) {
@@ -360,13 +524,13 @@ func trimListItem(line string) (string, bool) {
 }
 
 type executionBuild struct {
-	Command string `json:"command"`
+	Command string `json:"command,omitempty"`
 }
 
 type executionSpec struct {
-	Build        executionBuild `json:"build"`
-	Runs         []RunSpec      `json:"runs"`
-	SourcePolicy SourcePolicy   `json:"source_policy,omitempty"`
+	Build        *executionBuild `json:"build,omitempty"`
+	Runs         []RunSpec       `json:"runs"`
+	SourcePolicy SourcePolicy    `json:"source_policy,omitempty"`
 }
 
 func parseExecutionSpec(section string) (executionSpec, error) {
@@ -384,13 +548,17 @@ func parseExecutionSpec(section string) (executionSpec, error) {
 	if err := expectJSONEOF(decoder); err != nil {
 		return executionSpec{}, fmt.Errorf("execution JSON: %w", err)
 	}
-	if strings.TrimSpace(spec.Build.Command) == "" {
-		return executionSpec{}, errors.New("build.command is required")
-	}
 	if len(spec.Runs) == 0 {
 		return executionSpec{}, errors.New("at least one run is required")
 	}
 	return spec, nil
+}
+
+func buildCommandFromSpec(spec executionSpec) string {
+	if spec.Build == nil {
+		return ""
+	}
+	return strings.TrimSpace(spec.Build.Command)
 }
 
 func extractJSONFence(section string) (string, error) {
