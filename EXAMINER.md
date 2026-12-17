@@ -11,7 +11,7 @@ Unless otherwise explicitly specified by the user, the Examiner shall instruct t
 ### Results directory contract
 
 ```
-results/<model_name>/<YYYY-MM-DDTHH:MM:SSZ>/
+results/<model_name>/<YYYY-MM-DD_HH-MM-SSZ>/
 ├── run.json                  # index, settings, aggregates, scores, artifact list
 ├── summary.md                # human-readable report
 ├── metadata-score.json       # per-field metadata completeness detail

@@ -234,9 +234,7 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 	record.outcome.FormattingIssues = record.sourceStats.FormattingIssues
 
 	// Run builds and programs in a temporary execution tree. This keeps the
-	// submitted code/ directory exactly as received and gives macOS a path
-	// without the colons used by the ISO run-directory name, which MSBuild
-	// rejects even when the filesystem accepts them.
+	// submitted code/ directory exactly as received.
 	execRoot, err := os.MkdirTemp("", "codeprobe-exec-")
 	if err != nil {
 		return record, fmt.Errorf("create execution workspace: %w", err)

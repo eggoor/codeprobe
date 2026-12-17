@@ -248,3 +248,8 @@ __marimo__/
 .idea/
 *.swp
 *.swo
+
+# Benchmark evidence: keep all results/ content trackable except macOS clutter
+!/results/
+!/results/**
+results/**/.DS_Store

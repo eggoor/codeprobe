@@ -22,6 +22,12 @@ func TestCreateNeverOverwrites(t *testing.T) {
 	if first.Path == second.Path {
 		t.Fatal("Create() reused the same directory")
 	}
+	if first.DirName != "2026-12-16_12-34-56Z" {
+		t.Errorf("first DirName = %q, want %q", first.DirName, "2026-12-16_12-34-56Z")
+	}
+	if second.DirName != "2026-12-16_12-34-56.000001Z" {
+		t.Errorf("second DirName = %q, want %q", second.DirName, "2026-12-16_12-34-56.000001Z")
+	}
 	if !strings.Contains(second.DirName, ".") {
 		t.Errorf("collision directory %q does not use fractional seconds", second.DirName)
 	}

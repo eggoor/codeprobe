@@ -13,7 +13,7 @@ import (
 	"github.com/eggoor/codeprobe/internal/scoring"
 )
 
-var runDirectoryPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}[-:]\d{2}[-:]\d{2}(\.\d+)?Z$`)
+var runDirectoryPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(\.\d{6})?Z$`)
 
 var requiredTaskFiles = []string{
 	"prompt.md",
@@ -67,7 +67,7 @@ func ValidateRun(runPath string) ValidationReport {
 		addError("model_name %q does not match parent results directory %q", record.ModelName, filepath.Base(filepath.Dir(absolute)))
 	}
 	if !runDirectoryPattern.MatchString(filepath.Base(absolute)) {
-		addError("run directory name %q is not a UTC ISO 8601 timestamp", filepath.Base(absolute))
+		addError("run directory name %q is not a UTC timestamp in YYYY-MM-DD_HH-MM-SSZ format", filepath.Base(absolute))
 	}
 	if _, err := time.Parse(time.RFC3339, record.StartedAtUTC); err != nil {
 		addError("started_at_utc is not RFC 3339: %v", err)

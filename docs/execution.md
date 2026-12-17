@@ -35,8 +35,7 @@ For every task attempt:
    execution tree.
 7. The execution tree is removed. `code/` remains the pristine submission.
 
-The temporary tree also avoids `:` in macOS run-directory timestamps, which
-MSBuild rejects even though the filesystem accepts the name.
+The temporary tree also keeps the submitted `code/` directory pristine.
 
 ## Shared limits
 

@@ -197,7 +197,7 @@ See [docs/execution.md](docs/execution.md) for the backend contracts.
 Every run creates a new directory and never overwrites an existing one:
 
 ```text
-results/<model_name>/<YYYY-MM-DDTHH:MM:SSZ>/
+results/<model_name>/<YYYY-MM-DD_HH-MM-SSZ>/
 ├── run.json
 ├── summary.md
 ├── metadata-score.json

@@ -2,8 +2,8 @@
 
 A run creates exactly one timestamped directory under `results/<model_name>/`.
 Existing runs are never overwritten. The timestamp is the UTC start of metadata
-collection in ISO 8601 form (`YYYY-MM-DDTHH:MM:SSZ`); collisions gain fractional
-seconds.
+collection in modified ISO 8601 form (`YYYY-MM-DD_HH-MM-SSZ`); collisions gain
+fractional seconds (`YYYY-MM-DD_HH-MM-SS.ffffffZ`).
 
 ```text
 results/<model_name>/<timestamp>/
@@ -171,8 +171,8 @@ codeprobe results list my-model
 codeprobe results latest my-model
 codeprobe results validate results/my-model
 codeprobe results compare --model my-model
-codeprobe results compare results/my-model/2026-12-16T12:00:00Z \
-                          results/my-model/2026-12-17T09:30:00Z
+codeprobe results compare results/my-model/2026-12-16_12-00-00Z \
+                          results/my-model/2026-12-17_09-30-00Z
 ```
 
 `results validate` checks the model-name/path match, timestamp format, JSON

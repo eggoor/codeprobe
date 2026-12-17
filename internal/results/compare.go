@@ -16,7 +16,11 @@ func ListRunPaths(modelResultsDir string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read model results directory: %w", err)
 	}
-	var paths []string
+	type runPath struct {
+		path      string
+		timestamp time.Time
+	}
+	var runs []runPath
 	for _, entry := range entries {
 		path := filepath.Join(modelResultsDir, entry.Name())
 		if !entry.IsDir() {
@@ -25,10 +29,35 @@ func ListRunPaths(modelResultsDir string) ([]string, error) {
 		if !runDirectoryPattern.MatchString(entry.Name()) {
 			return nil, fmt.Errorf("unexpected directory in model results directory: %s", path)
 		}
-		paths = append(paths, path)
+		timestamp, err := parseRunDirectoryName(entry.Name())
+		if err != nil {
+			return nil, fmt.Errorf("invalid run directory name %s: %w", path, err)
+		}
+		runs = append(runs, runPath{path: path, timestamp: timestamp})
 	}
-	sort.Strings(paths)
+	sort.Slice(runs, func(i, j int) bool {
+		if !runs[i].timestamp.Equal(runs[j].timestamp) {
+			return runs[i].timestamp.Before(runs[j].timestamp)
+		}
+		return runs[i].path < runs[j].path
+	})
+	paths := make([]string, len(runs))
+	for i, run := range runs {
+		paths[i] = run.path
+	}
 	return paths, nil
+}
+
+func parseRunDirectoryName(name string) (time.Time, error) {
+	layout := "2006-01-02_15-04-05Z"
+	if strings.Contains(name, ".") {
+		layout = "2006-01-02_15-04-05.000000Z"
+	}
+	timestamp, err := time.Parse(layout, name)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse timestamp: %w", err)
+	}
+	return timestamp, nil
 }
 
 // Summary converts a run record into a comparison row.

@@ -132,16 +132,10 @@ func Create(resultsRoot, modelName string, started time.Time) (*RunDir, error) {
 }
 
 func formatRunDirectoryName(timestamp time.Time, fractional bool) string {
-	var value string
 	if fractional {
-		value = timestamp.Format("2006-01-02T15:04:05.000000Z")
-	} else {
-		value = timestamp.Format("2006-01-02T15:04:05Z")
+		return timestamp.UTC().Format("2006-01-02_15-04-05.000000Z")
 	}
-	if runtime.GOOS == "windows" {
-		value = strings.ReplaceAll(value, ":", "-")
-	}
-	return value
+	return timestamp.UTC().Format("2006-01-02_15-04-05Z")
 }
 
 // WriteJSON atomically writes an indented JSON artifact.
