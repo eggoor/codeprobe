@@ -12,24 +12,70 @@ Never substitute self-implementation for delegation. If no suitable worker is av
 
 ## Worker Registry
 
-Worker definitions reside in `./workers/`, one YAML file per worker.
+Worker definitions reside in `./workers/`, with one YAML file per worker. The registry is repository-managed and version-controlled.
 
-Each definition contains:
+### Definition format
 
-- `id`: unique identifier.
-- `enabled`: whether the worker may be selected.
-- `agent`: preconfigured agent/provider identifier.
-- `model`: preferred model, if applicable.
-- `max_prompt_tokens`: estimated maximum accepted prompt size.
-- `capabilities`: supported task types.
-- `invoke`: supported invocation method.
-- `secrets`: required credentials and instructions for retrieving them.
+Each worker definition uses the following fields:
 
-Definitions contain secret-retrieval instructions, NEVER secret values. Credentials must come from approved system key vaults, environment variables or explicitly configured gitignored local files. Never display, log or transmit credentials except through the configured secure invocation mechanism.
+- `id`: unique worker identifier.
+- `family`: model/provider family.
+- `loads_agents_md`: whether the worker loads repository agent instructions.
+- `strength`: relative capability rating (1–5).
+- `cost`: cost classification (`free`, `cheap`, or `paid`).
+- `enabled`: whether the worker is eligible for assignment.
+- `models`: supported model identifiers; use only models configured for the specified provider.
+- `usage`: usage-tracking method, if applicable.
+- `usage_db`: usage database location, if applicable.
+- `command`: standalone invocation command.
+- `server_command`: optional invocation through a configured OpenCode server.
+- `login`: authentication or credential-retrieval instructions.
+- `limit_patterns`: output patterns indicating rate limits, quota exhaustion, insufficient balance, or prompt-size restrictions.
+- `login_patterns`: output patterns indicating authentication or authorization failures.
+- `max_prompt_tokens`: estimated maximum prompt size accepted by the worker.
 
-Worker definitions are repository-managed and version-controlled. Machine-specific credentials and private configuration must remain outside Git.
+Optional fields may be omitted when not applicable. Do not introduce alternative field names or assume unsupported fields.
 
-Only enabled workers may receive assignments. Do not invent agent identifiers or invocation commands.
+### Credentials and security
+
+Worker definitions may contain credential-retrieval instructions, NEVER secret values.
+
+Credentials must be obtained through the configured secure mechanism, such as:
+
+- macOS Keychain or another approved system key vault.
+- Environment variables supplied by the execution environment.
+- Explicitly configured, permission-restricted, Git-ignored local files.
+
+Never hardcode credentials in YAML, source code, prompts, command output, logs, reports, or Git-tracked files.
+
+Never display, log, copy into task prompts, or transmit credentials except through the configured secure invocation mechanism.
+
+Machine-specific credentials and private configuration must remain outside Git. Repository-managed definitions must work without containing machine-specific secrets.
+
+### Worker selection and invocation
+
+- Only workers with `enabled: true` may receive assignments.
+- Use the exact `id`, model identifiers, and invocation commands defined in the registry.
+- Do not invent agent identifiers, model identifiers, invocation commands, authentication mechanisms, or unsupported configuration fields.
+- Select workers according to their configured family, strength, cost, model availability, and suitability for the assignment.
+- Respect `max_prompt_tokens` when constructing assignments. Account for system instructions, repository context, and task content when estimating prompt size.
+- Use `command` for standalone invocation. Use `server_command` only when the configured OpenCode server is available and the invocation is compatible with its authentication and execution environment.
+- Treat `login` as instructions for obtaining credentials, not as a command to expose or print them.
+- Interpret `limit_patterns` and `login_patterns` as diagnostic patterns, not as proof that every matching error has the same underlying cause.
+
+### Registry integrity
+
+Before delegating work:
+
+1. Read the relevant worker YAML definitions.
+2. Validate that required fields are present and internally consistent.
+3. Confirm that the referenced provider, model, invocation method, and credential source are configured.
+4. Confirm that the worker is enabled.
+5. Do not silently substitute missing fields, guess configuration, or fall back to an unregistered worker.
+
+If a definition is incomplete, inconsistent, or unusable, report the problem and select another eligible worker only when its configuration supports the assignment.
+
+Changes to worker definitions require explicit justification and must preserve compatibility with the registry's actual invocation implementation.
 
 ## Planning and Delegation
 
