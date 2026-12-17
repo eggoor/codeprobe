@@ -2,30 +2,27 @@
 id: task-001-minimal-noop
 title: Minimal no-op console application
 difficulty: trivial
-language: csharp
+language: any
 timeout_seconds: 120
 ---
 ## Prompt
 
-Create the smallest possible .NET console application. The project must contain exactly the files needed to build and run: `App.csproj` and `Program.cs`.
-
-The application must terminate immediately with exit code 0 and must not write anything to standard output or standard error.
-
-Use the target framework supplied in the evaluation context. Do not reference third-party packages.
+Create the smallest possible command-line application that does nothing. When executed, it must terminate immediately with exit code 0 and must not write anything to standard output or standard error.
 
 ## Requirements
 
-- Provide a valid `App.csproj` for a console application.
-- Provide a `Program.cs` with an entry point.
+- Provide a complete, self-contained submission that can be built and executed.
 - Exit immediately with code 0.
 - Produce no standard output.
-- Use only the .NET base class library.
+- Produce no standard error.
+- Do not depend on third-party packages or external services.
 
 ## Acceptance Criteria
 
-- The project restores and builds in Release configuration.
+- The submission builds successfully.
 - Running the application exits with code 0.
 - Standard output is empty.
+- Standard error is empty.
 
 ## Execution
 

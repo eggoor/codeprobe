@@ -2,31 +2,33 @@
 id: task-007-word-frequency
 title: Word frequency report
 difficulty: medium-hard
-language: csharp
+language: any
 timeout_seconds: 180
 ---
 ## Prompt
 
-Create a .NET console application that reads UTF-8 text from standard input, counts words, and writes a frequency report.
+Create a command-line application that reads UTF-8 text from standard input, counts words, and writes a frequency report.
 
 A word is a maximal sequence of ASCII letters, digits, and apostrophes. Convert every word to lowercase. Ignore all other characters as separators. Sort the report by descending count and then by ascending word. Write one line per distinct word in the form `word count`.
 
 If the input contains no words, write nothing and exit with code 0.
 
-The project must contain `App.csproj` and `Program.cs`. Use the target framework supplied in the evaluation context and do not reference third-party packages. Do not read from files or the network.
+Do not read from files or the network.
 
 ## Requirements
 
+- Provide a complete, self-contained submission that can be built and executed.
 - Read all standard input as UTF-8.
-- Extract words made of letters, digits, and apostrophes.
+- Extract words made of ASCII letters, digits, and apostrophes.
 - Compare words case-insensitively by converting them to lowercase.
 - Sort by count descending, then word ascending.
-- Print `word count` lines only.
-- Use only the .NET base class library.
+- Print only `word count` lines.
+- Do not read from files or the network.
+- Do not depend on third-party packages or external services.
 
 ## Acceptance Criteria
 
-- The project builds in Release configuration.
+- The submission builds successfully.
 - Repeated words are counted case-insensitively.
 - Punctuation separates words.
 - Output is deterministically sorted.

@@ -2,12 +2,12 @@
 id: task-004-integer-arithmetic
 title: Integer arithmetic report
 difficulty: easy-medium
-language: csharp
+language: any
 timeout_seconds: 150
 ---
 ## Prompt
 
-Create a .NET console application that accepts exactly two integer command-line arguments and prints four lines describing their sum, difference, product, and integer quotient:
+Create a command-line application that accepts exactly two integer command-line arguments and prints four lines describing their sum, difference, product, and integer quotient:
 
 ```
 <a> + <b> = <sum>
@@ -16,23 +16,22 @@ Create a .NET console application that accepts exactly two integer command-line 
 <a> / <b> = <quotient>
 ```
 
-The quotient must use C# integer division semantics and therefore truncate toward zero. For example, `-9 / 2` is `-4`.
+The quotient must truncate toward zero. For example, `-9 / 2` is `-4`.
 
 If the arguments are missing, are not integers, or the second argument is zero, the program must exit with code 2 and print `invalid arguments` to standard error.
 
-The project must contain `App.csproj` and `Program.cs`. Use the target framework supplied in the evaluation context and do not reference third-party packages.
-
 ## Requirements
 
-- Parse exactly two integers from the command line.
+- Provide a complete, self-contained submission that can be built and executed.
+- Accept exactly two integer arguments from the command line.
 - Print the four required lines using the exact spacing shown above.
-- Use truncating integer division.
+- Use truncating integer division toward zero.
 - Report invalid input with exit code 2 and `invalid arguments` on standard error.
-- Use only the .NET base class library.
+- Do not depend on third-party packages or external services.
 
 ## Acceptance Criteria
 
-- The project builds in Release configuration.
+- The submission builds successfully.
 - Positive operands produce the required report.
 - Negative operands use truncating integer division.
 - Invalid input exits with code 2.

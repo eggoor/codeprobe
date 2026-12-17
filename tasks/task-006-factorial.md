@@ -2,28 +2,27 @@
 id: task-006-factorial
 title: Factorial
 difficulty: medium
-language: csharp
+language: any
 timeout_seconds: 150
 ---
 ## Prompt
 
-Create a .NET console application that accepts one integer `n` from 0 through 20 as its only command-line argument and prints `n!` as a decimal number.
+Create a command-line application that accepts one integer `n` from 0 through 20 as its only command-line argument and prints `n!` as a decimal number.
 
-`0!` is `1`. Use an unsigned 64-bit integer for the computation. If the argument is missing, is not an integer, is outside the range 0 through 20, or there is more than one argument, exit with code 2 and print `invalid input` to standard error.
-
-The project must contain `App.csproj` and `Program.cs`. Use the target framework supplied in the evaluation context and do not reference third-party packages.
+`0!` is `1`. Compute the exact factorial value. If the argument is missing, is not an integer, is outside the range 0 through 20, or there is more than one argument, exit with code 2 and print `invalid input` to standard error.
 
 ## Requirements
 
+- Provide a complete, self-contained submission that can be built and executed.
 - Accept exactly one integer argument in the range 0 through 20.
-- Compute the factorial iteratively or recursively without external libraries.
+- Compute the factorial without external libraries.
 - Print only the decimal result followed by a newline.
 - Reject invalid input with exit code 2 and `invalid input` on standard error.
-- Use only the .NET base class library.
+- Do not depend on third-party packages or external services.
 
 ## Acceptance Criteria
 
-- The project builds in Release configuration.
+- The submission builds successfully.
 - `0!` prints `1`.
 - `20!` prints `2432902008176640000`.
 - Out-of-range or missing input exits with code 2.

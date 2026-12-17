@@ -2,27 +2,26 @@
 id: task-003-echo-argument
 title: Echo a command-line argument
 difficulty: easy
-language: csharp
+language: any
 timeout_seconds: 120
 ---
 ## Prompt
 
-Create a .NET console application that prints the first command-line argument followed by a newline.
+Create a command-line application that prints the first command-line argument followed by a newline.
 
 If no argument is supplied, the program must exit with code 2 and print `missing argument` to standard error. If more than one argument is supplied, print only the first one.
 
-The project must contain `App.csproj` and `Program.cs`. Use the target framework supplied in the evaluation context and do not reference third-party packages.
-
 ## Requirements
 
-- Print the first argument when one is supplied.
+- Provide a complete, self-contained submission that can be built and executed.
+- Print the first argument followed by a newline when one is supplied.
 - Print `missing argument` to standard error and exit with code 2 when no argument is supplied.
 - Do not modify the argument text.
-- Use only the .NET base class library.
+- Do not depend on third-party packages or external services.
 
 ## Acceptance Criteria
 
-- The project builds in Release configuration.
+- The submission builds successfully.
 - A supplied argument is echoed exactly.
 - The missing-argument case exits with code 2 and writes the required error.
 

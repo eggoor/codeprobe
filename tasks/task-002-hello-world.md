@@ -2,26 +2,24 @@
 id: task-002-hello-world
 title: Hello world
 difficulty: easy
-language: csharp
+language: any
 timeout_seconds: 120
 ---
 ## Prompt
 
-Create a .NET console application that prints exactly `Hello, World!` followed by a newline.
-
-The project must contain `App.csproj` and `Program.cs`. Use the target framework supplied in the evaluation context and do not reference third-party packages.
+Create a command-line application that prints exactly `Hello, World!` followed by a newline.
 
 ## Requirements
 
-- Provide a valid `App.csproj` for a console application.
-- Print the exact text `Hello, World!`.
+- Provide a complete, self-contained submission that can be built and executed.
+- Print the exact text `Hello, World!` followed by a newline.
 - Terminate with exit code 0.
-- Use only the .NET base class library.
+- Do not depend on third-party packages or external services.
 
 ## Acceptance Criteria
 
-- The project builds in Release configuration.
-- Standard output contains exactly `Hello, World!`.
+- The submission builds successfully.
+- Standard output is exactly `Hello, World!` followed by a newline.
 - The application exits with code 0.
 
 ## Execution
