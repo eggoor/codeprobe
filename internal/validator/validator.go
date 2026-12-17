@@ -1,4 +1,4 @@
-package enhancer
+package validator
 
 import (
 	"fmt"

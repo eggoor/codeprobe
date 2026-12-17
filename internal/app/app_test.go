@@ -22,7 +22,7 @@ func createAppWorkspace(t *testing.T) string {
 		"internal/app",
 		"internal/cli",
 		"internal/workspace",
-		"internal/enhancer",
+		"internal/validator",
 		"internal/examiner",
 		"internal/model",
 		"internal/task",

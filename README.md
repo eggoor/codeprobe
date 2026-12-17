@@ -263,7 +263,7 @@ Repository layout:
 cmd/codeprobe        CLI entrypoint
 internal/cli         command parsing and dispatch
 internal/app         legacy role entrypoint
-internal/enhancer    workspace/task/model validation
+internal/validator   workspace/task/model validation
 internal/examiner    run orchestration, scoring, reports
 internal/execution   execution backends and source extraction
 internal/inference   OpenAI-compatible client

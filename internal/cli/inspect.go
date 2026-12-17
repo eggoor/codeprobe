@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/eggoor/codeprobe/internal/enhancer"
 	"github.com/eggoor/codeprobe/internal/model"
 	"github.com/eggoor/codeprobe/internal/task"
+	"github.com/eggoor/codeprobe/internal/validator"
 	"github.com/eggoor/codeprobe/internal/workspace"
 )
 
@@ -53,11 +53,11 @@ func executeValidate(command string, args []string) error {
 		if asJSON {
 			return writeJSON(tasks)
 		}
-		fmt.Print(enhancer.TaskTable(tasks))
+		fmt.Print(validator.TaskTable(tasks))
 		return nil
 	}
 
-	report, err := enhancer.ValidateWorkspace(ws.Root)
+	report, err := validator.ValidateWorkspace(ws.Root)
 	if err != nil {
 		return err
 	}
@@ -66,10 +66,10 @@ func executeValidate(command string, args []string) error {
 			return err
 		}
 	} else {
-		fmt.Print(enhancer.ReportText(report))
+		fmt.Print(validator.ReportText(report))
 		if command == "enhance" && len(report.Tasks) > 0 {
 			fmt.Println("\nTasks:")
-			fmt.Print(enhancer.TaskTable(report.Tasks))
+			fmt.Print(validator.TaskTable(report.Tasks))
 		}
 	}
 	if !report.Valid() {
@@ -115,7 +115,7 @@ func executeTasksList(args []string) error {
 	if *asJSON {
 		return writeJSON(tasks)
 	}
-	fmt.Print(enhancer.TaskTable(tasks))
+	fmt.Print(validator.TaskTable(tasks))
 	return nil
 }
 
@@ -166,7 +166,7 @@ func executeModels(args []string) error {
 	if *asJSON {
 		return writeJSON(models)
 	}
-	fmt.Print(enhancer.ModelTable(models))
+	fmt.Print(validator.ModelTable(models))
 	return nil
 }
 
