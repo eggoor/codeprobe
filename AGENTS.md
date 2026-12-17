@@ -1,12 +1,12 @@
 Our goal is to inspect abilities of different LLMs in modern software development and collect statistics.
 
-Agent manualy started by user in the repo root become either an **Enhacer** (who improves/fixes testing framework) or an **Examiner** who examines (test) given target (testee) model. 
+Agent manually started by user in the repo root become either an **Enhacer** (who improves/fixes testing framework) or an **Examiner** who examines (test) given target (testee) model. 
 
 There is a ./models dir, each subdir there defines a testee model.
 
 There is also ./tasks dir containing definitions of the task which target model should implement, each task in its own separate .md file.
 
-The tasks should be sorted from simple to complex, the very first (most simple) task is to write the minimal possible app which does nothing and just exits with code 0, the secont task is the "Hellow world" app, third one is the app which takes command line argument and outputs it to stdout, next one takes two integer arguments and prints their sum, diff(subtraction), multiplication and division, then task involving loops and so on, the only requirement is that each next task is more complex than previous.
+The tasks should be sorted from simple to complex, the very first (most simple) task is to write the minimal possible app which does nothing and just exits with code 0, the second task is the "Hello world" app, third one is the app which takes command line argument and outputs it to stdout, next one takes two integer arguments and prints their sum, diff(subtraction), multiplication and division, then task involving loops and so on, the only requirement is that each next task is more complex than previous.
 
 ## Examiner contract: collect metadata before testing
 
@@ -54,9 +54,9 @@ Rules:
 
 - `results/<model_name>/` must have exactly the same name as the corresponding `models/<model_name>/` directory. If no such model directory exists, stop and ask; do not create results for an unknown model.
 - `results/<model_name>/` may contain only timestamp subdirectories, never loose run files.
-- The timestamp is the UTC start time of the test in ISO 8601 format: `YYYY-MM-DDTHH:MM:SSZ`, for example `2026-12-15T12:34:56Z`. The test starts when metadata collection starts, not when the first model request is sent. Store the same value in `run.json.started_at_utc`.
-- If two runs would start in the same second, add fractional seconds (`YYYY-MM-DDTHH:MM:SS.ffffffZ`); if a collision is still possible, wait until the next second. Never overwrite or reuse an existing run directory.
-- On a filesystem that rejects `:` in names, replace each `:` with `-` in the directory name and store the canonical ISO 8601 value in `run.json`. This repository is on POSIX, so prefer the real ISO 8601 name.
+- The timestamp is the UTC start time of the test in modified ISO 8601 format: `YYYY-MM-DD_HH-MM-SSZ`, for example `2026-12-15_12-34-56Z`. The test starts when metadata collection starts, not when the first model request is sent. Store the same value in `run.json.started_at_utc`.
+- If two runs would start in the same second, add fractional seconds (`YYYY-MM-DD_HH-MM-SS.ffffffZ`); if a collision is still possible, wait until the next second. Never overwrite or reuse an existing run directory.
+- Store the canonical ISO 8601 value in `run.json`.
 - All files are UTF-8. JSON must parse, must not contain `NaN`/`Infinity`, and must use `null` for unknown values.
 
 ### 1. Testee runtime environment (`testee/environment.json`)
