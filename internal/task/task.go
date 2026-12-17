@@ -1,5 +1,11 @@
 package task
 
+import "strings"
+
+// StackAuto selects automatic stack resolution. It is a selection mode, not a
+// canonical stack ID.
+const StackAuto = "auto"
+
 // Difficulty represents a benchmark task's difficulty level.
 type Difficulty string
 
@@ -58,27 +64,51 @@ func (d Difficulty) Rank() int {
 	}
 }
 
+// StackRequirements declares optional task-level requirements for stack
+// components. Values are opaque strings interpreted by stack adapters; the
+// task package does not hardcode stack component names or versions. These
+// declarations are task requirements only and must never be used as project
+// stack-detection evidence.
+type StackRequirements struct {
+	Language  string `json:"language,omitempty"`
+	Framework string `json:"framework,omitempty"`
+	Runtime   string `json:"runtime,omitempty"`
+}
+
 // Task defines a language-neutral benchmark task.
 type Task struct {
-	ID                 string       `json:"id"`
-	Title              string       `json:"title"`
-	Difficulty         Difficulty   `json:"difficulty"`
-	Language           string       `json:"language"`
-	Description        string       `json:"description"`
-	Requirements       []string     `json:"requirements"`
-	AcceptanceCriteria []string     `json:"acceptance_criteria"`
-	Prompt             string       `json:"prompt,omitempty"`
-	BuildCommand       string       `json:"build_command,omitempty"`
-	TestCommand        string       `json:"test_command,omitempty"`
-	TimeoutSeconds     int          `json:"timeout_seconds"`
-	Constraints        []string     `json:"constraints,omitempty"`
-	EvaluationProfile  string       `json:"evaluation_profile,omitempty"`
-	Runs               []RunSpec    `json:"runs,omitempty"`
-	SourcePolicy       SourcePolicy `json:"source_policy,omitempty"`
+	ID                 string             `json:"id"`
+	Title              string             `json:"title"`
+	Difficulty         Difficulty         `json:"difficulty"`
+	Language           string             `json:"language"`
+	StackID            string             `json:"stack_id,omitempty"`
+	StackRequirements  *StackRequirements `json:"stack_requirements,omitempty"`
+	Description        string             `json:"description"`
+	Requirements       []string           `json:"requirements"`
+	AcceptanceCriteria []string           `json:"acceptance_criteria"`
+	Prompt             string             `json:"prompt,omitempty"`
+	BuildCommand       string             `json:"build_command,omitempty"`
+	TestCommand        string             `json:"test_command,omitempty"`
+	TimeoutSeconds     int                `json:"timeout_seconds"`
+	Constraints        []string           `json:"constraints,omitempty"`
+	EvaluationProfile  string             `json:"evaluation_profile,omitempty"`
+	Runs               []RunSpec          `json:"runs,omitempty"`
+	SourcePolicy       SourcePolicy       `json:"source_policy,omitempty"`
 
 	// SourcePath is the task definition file. It is intentionally not
 	// serialized into result artifacts because it is host-specific.
 	SourcePath string `json:"-"`
+}
+
+// EffectiveStackID returns the stack selection value for this task. An empty
+// StackID means automatic stack selection, preserving compatibility with
+// tasks serialized before stack-aware task definitions existed.
+func (t Task) EffectiveStackID() string {
+	id := strings.TrimSpace(t.StackID)
+	if id == "" {
+		return StackAuto
+	}
+	return id
 }
 
 // Valid reports whether the difficulty is supported.

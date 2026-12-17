@@ -84,11 +84,26 @@ func ParseMarkdown(data []byte, sourcePath string) (Task, error) {
 		description = firstParagraph(prompt)
 	}
 
+	stackID := meta.stackID
+	if strings.TrimSpace(stackID) == "" {
+		stackID = StackAuto
+	}
+	var stackRequirements *StackRequirements
+	if meta.stackLanguage != "" || meta.stackFramework != "" || meta.stackRuntime != "" {
+		stackRequirements = &StackRequirements{
+			Language:  meta.stackLanguage,
+			Framework: meta.stackFramework,
+			Runtime:   meta.stackRuntime,
+		}
+	}
+
 	result := Task{
 		ID:                 meta.id,
 		Title:              meta.title,
 		Difficulty:         Difficulty(meta.difficulty),
 		Language:           meta.language,
+		StackID:            stackID,
+		StackRequirements:  stackRequirements,
 		Description:        description,
 		Requirements:       requirements,
 		AcceptanceCriteria: criteria,
@@ -171,6 +186,10 @@ type frontMatterMeta struct {
 	title          string
 	difficulty     string
 	language       string
+	stackID        string
+	stackLanguage  string
+	stackFramework string
+	stackRuntime   string
 	description    string
 	timeoutSeconds int
 }
@@ -219,6 +238,10 @@ func parseFrontMatterFields(fields frontMatterFields) (frontMatterMeta, error) {
 		"title":           true,
 		"difficulty":      true,
 		"language":        true,
+		"stack_id":        true,
+		"stack_language":  true,
+		"stack_framework": true,
+		"stack_runtime":   true,
 		"description":     true,
 		"timeout_seconds": true,
 	}
@@ -232,6 +255,10 @@ func parseFrontMatterFields(fields frontMatterFields) (frontMatterMeta, error) {
 	meta.title = fields["title"]
 	meta.difficulty = fields["difficulty"]
 	meta.language = fields["language"]
+	meta.stackID = fields["stack_id"]
+	meta.stackLanguage = fields["stack_language"]
+	meta.stackFramework = fields["stack_framework"]
+	meta.stackRuntime = fields["stack_runtime"]
 	meta.description = fields["description"]
 
 	timeout := fields["timeout_seconds"]

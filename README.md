@@ -1,14 +1,13 @@
 # CodeProbe
 
-Open-source benchmark harness for evaluating how well language models implement
-small C# programs, how quickly an inference server serves them, and how
+Open-source benchmark harness for evaluating how well language models perform
+in software development, how quickly an inference server serves them, and how
 reproducible the whole measurement is.
 
 CodeProbe sends each model a catalog of tasks, extracts the returned project,
 builds and runs it in a disposable execution workspace through the selected
-backend, evaluates deterministic acceptance
-checks, and writes a self-contained result directory with metadata, raw
-evidence, timings, scores, and a human-readable report.
+backend, evaluates deterministic acceptance checks, and writes a self-contained
+result directory with metadata, raw evidence, timings, scores, and a human-readable report.
 
 ## What it measures
 

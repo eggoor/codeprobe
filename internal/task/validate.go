@@ -23,6 +23,12 @@ func Validate(task Task) error {
 	if strings.TrimSpace(task.Language) == "" {
 		problems = append(problems, "task language is required")
 	}
+	if err := validateStackID(task.StackID); err != nil {
+		problems = append(problems, err.Error())
+	}
+	if err := validateStackRequirements(task.StackRequirements); err != nil {
+		problems = append(problems, err.Error())
+	}
 	if strings.TrimSpace(task.Description) == "" {
 		problems = append(problems, "task description is required")
 	}
@@ -123,6 +129,78 @@ func validateRun(run RunSpec) error {
 		if err := check.Validate(); err != nil {
 			problems = append(problems, err.Error())
 		}
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+func validateStackID(id string) error {
+	if strings.TrimSpace(id) == "" {
+		return nil
+	}
+	if id != strings.TrimSpace(id) {
+		return fmt.Errorf("stack_id %q must not have leading or trailing whitespace", id)
+	}
+	if id == StackAuto {
+		return nil
+	}
+	if !validCanonicalStackID(id) {
+		return fmt.Errorf("stack_id %q is not a canonical stack ID or %q", id, StackAuto)
+	}
+	return nil
+}
+
+func validCanonicalStackID(id string) bool {
+	if id == "" {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+		case c >= '0' && c <= '9':
+		case c == '-' || c == '_' || c == '.':
+			if i == 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func validateStackRequirements(requirements *StackRequirements) error {
+	if requirements == nil {
+		return nil
+	}
+	var problems []string
+	configured := false
+	fields := []struct {
+		name  string
+		value string
+	}{
+		{"language", requirements.Language},
+		{"framework", requirements.Framework},
+		{"runtime", requirements.Runtime},
+	}
+	for _, field := range fields {
+		if field.value == "" {
+			continue
+		}
+		configured = true
+		if strings.TrimSpace(field.value) == "" {
+			problems = append(problems, fmt.Sprintf("stack requirement %s must not be blank", field.name))
+			continue
+		}
+		if field.value != strings.TrimSpace(field.value) {
+			problems = append(problems, fmt.Sprintf("stack requirement %s must not have leading or trailing whitespace", field.name))
+		}
+	}
+	if !configured {
+		problems = append(problems, "stack requirements must declare at least one of language, framework, or runtime")
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
