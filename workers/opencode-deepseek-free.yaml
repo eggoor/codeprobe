@@ -1,0 +1,18 @@
+
+# OpenCode's DeepSeek V4.1 Flash Free.
+# Uses the existing OpenCode provider configuration and authentication.
+- id: opencode-deepseek-free
+  family: deepseek
+  loads_agents_md: true
+  strength: 3
+  cost: free
+  enabled: true
+  models: [opencode/deepseek-v4.1-flash-free]
+  usage: opencode-db
+  usage_db: ~/.local/share/opencode/opencode.db
+  command: opencode run --standalone --auto -m {model} "$(cat {prompt_file})"
+  server_command: opencode run --server {server_url} --auto --title {title} -m {model} "$(cat {prompt_file})"
+  login: opencode auth login
+  limit_patterns: ['rate limit', '\b429\b', 'quota', 'usage limit reached', 'prompt is too long', 'context length exceeded']
+  login_patterns: ['auth login', 'unauthorized']
+  max_prompt_tokens: 65536

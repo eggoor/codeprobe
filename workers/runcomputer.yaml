@@ -1,0 +1,17 @@
+# Runcomputer's DeepSeek V4.1 Flash Free.
+# Retrieves its API key from macOS Keychain at execution time.
+
+- id: runcomputer-deepseek-free
+  family: deepseek
+  loads_agents_md: true
+  strength: 3
+  cost: free
+  enabled: true
+  models: [runcomputer/deepseek-v4.1-flash-1214-free]
+  usage: opencode-db
+  usage_db: ~/.local/share/opencode/opencode.db
+  command: RUNCOMPUTER_API_KEY="$(security find-generic-password -s runcomputer-api-key -a "$(id -un)" -w)" opencode run --standalone --auto -m {model} "$(cat {prompt_file})"
+  login: macOS Keychain; service runcomputer-api-key; account $(id -un)
+  limit_patterns: ['rate limit', '\b429\b', 'quota', 'usage limit reached', 'insufficient balance', 'prompt is too long', 'context length exceeded']
+  login_patterns: ['\b401\b', 'unauthorized', 'invalid api key']
+  max_prompt_tokens: 65536
