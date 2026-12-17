@@ -6,7 +6,7 @@
   loads_agents_md: true
   strength: 3
   cost: free
-  enabled: true
+  disabled_till: 2026-12-17T22:22:09Z
   models: [opencode/deepseek-v4.1-flash-free]
   usage: opencode-db
   usage_db: ~/.local/share/opencode/opencode.db

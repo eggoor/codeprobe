@@ -6,7 +6,7 @@
   loads_agents_md: true
   strength: 3
   cost: free
-  enabled: true
+  disabled_till: 2026-12-17T22:22:09Z
   models: [orcarouter/deepseek/deepseek-v4.1-flash-1214-free]
   usage: opencode-db
   usage_db: ~/.local/share/opencode/opencode.db

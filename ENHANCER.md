@@ -23,7 +23,7 @@ Each worker definition uses the following fields:
 - `loads_agents_md`: whether the worker loads repository agent instructions.
 - `strength`: relative capability rating (1–5).
 - `cost`: cost classification (`free`, `cheap`, or `paid`).
-- `enabled`: whether the worker is eligible for assignment.
+- `disabled_till`: UTC date and time until which the worker is disabled, in RFC 3339 format with a `Z` suffix, for example `2026-12-18T06:00:00Z`. If it is empty, omitted or in the past, the worker is enabled. The Enhancer sets it when the worker runs out of limits (see [Worker limits](#worker-limits)); the user may also set it by hand.
 - `models`: supported model identifiers; use only models configured for the specified provider.
 - `usage`: usage-tracking method, if applicable.
 - `usage_db`: usage database location, if applicable.
@@ -54,7 +54,7 @@ Machine-specific credentials and private configuration must remain outside Git. 
 
 ### Worker selection and invocation
 
-- Only workers with `enabled: true` may receive assignments.
+- Only enabled workers may receive assignments. A worker is disabled while the current UTC time is earlier than its `disabled_till`; compare with `date -u`, not local time.
 - Use the exact `id`, model identifiers, and invocation commands defined in the registry.
 - Do not invent agent identifiers, model identifiers, invocation commands, authentication mechanisms, or unsupported configuration fields.
 - Select workers according to their configured family, strength, cost, model availability, and suitability for the assignment.
@@ -63,6 +63,19 @@ Machine-specific credentials and private configuration must remain outside Git. 
 - Treat `login` as instructions for obtaining credentials, not as a command to expose or print them.
 - Interpret `limit_patterns` and `login_patterns` as diagnostic patterns, not as proof that every matching error has the same underlying cause.
 
+### Worker limits
+
+When a worker responds that it is out of limits (usage limit, rate limit, quota, capacity or balance), the Enhancer must immediately set `disabled_till` in that worker's definition:
+
+1. If the response says when the limit resets, use that time. Convert it to UTC; add a relative time such as "try again in 2 hours" to the current UTC time.
+2. Otherwise, use the current UTC time plus 3 hours.
+
+Then assign the work to another enabled worker. Do not send the disabled worker any request, including a test request, before `disabled_till` has passed. If it is still out of limits after that, set a new value by the same rules.
+
+Never replace a later `disabled_till` with an earlier one. If every worker is disabled, report it together with the earliest `disabled_till`. If the cause is insufficient balance, also tell the user, because waiting does not fix it.
+
+This rule does not apply to prompt-size failures (see [Prompt Size Management](#prompt-size-management)), authentication failures or ordinary errors, even when the output matches `limit_patterns`.
+
 ### Registry integrity
 
 Before delegating work:
@@ -70,7 +83,7 @@ Before delegating work:
 1. Read the relevant worker YAML definitions.
 2. Validate that required fields are present and internally consistent.
 3. Confirm that the referenced provider, model, invocation method, and credential source are configured.
-4. Confirm that the worker is enabled.
+4. Confirm that the worker is enabled: `disabled_till` is empty, omitted or not later than the current UTC time. Treat a value that is not a valid UTC timestamp as an inconsistent definition.
 5. Do not silently substitute missing fields, guess configuration, or fall back to an unregistered worker.
 
 If a definition is incomplete, inconsistent, or unusable, report the problem and select another eligible worker only when its configuration supports the assignment.
