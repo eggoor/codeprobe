@@ -38,6 +38,7 @@ func executeRun(args []string) error {
 		noWarmup        bool
 		examinerModel   string
 		examinerVersion string
+		examinerBaseURL string
 		sessionID       string
 	)
 	flags.StringVar(&root, "root", ".", "workspace root")
@@ -61,6 +62,7 @@ func executeRun(args []string) error {
 	flags.BoolVar(&noWarmup, "no-warmup", false, "skip the untimed warm-up request")
 	flags.StringVar(&examinerModel, "examiner-model", "", "examiner model ID recorded in metadata")
 	flags.StringVar(&examinerVersion, "examiner-version", "", "examiner model version")
+	flags.StringVar(&examinerBaseURL, "examiner-base-url", "", "inference endpoint used by the examining agent (recorded separately from the testee endpoint)")
 	flags.StringVar(&sessionID, "session-id", "", "examiner session ID")
 
 	flags.Usage = func() {
@@ -124,6 +126,8 @@ func executeRun(args []string) error {
 		Warmup:            !noWarmup,
 		ResultsRoot:       resultsRoot,
 		BaseURL:           baseURL,
+		ExaminerBaseURL:   examinerBaseURL,
+		ExaminerAPIKey:    os.Getenv("CODPROBE_EXAMINER_API_KEY"),
 		ExaminerModel:     examinerModel,
 		ExaminerVersion:   examinerVersion,
 		SessionID:         sessionID,

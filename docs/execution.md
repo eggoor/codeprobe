@@ -79,18 +79,21 @@ The macOS backend uses `/usr/bin/sandbox-exec` with a generated SBPL profile:
 
 - default deny,
 - network denied,
-- reads allowed from system directories, the .NET installation, and the
-  workspace,
+- reads allowed from the listed system directories, the .NET installation, and
+  the workspace; file metadata (stat-style information) is readable globally,
 - writes allowed only inside the workspace and `/dev`,
-- all process operations and Mach service lookups allowed (not a strong
-  boundary against hostile code),
-- `ulimit -t` bounds CPU time and `ulimit -f` bounds file size,
+- all process operations, Mach service lookups, `sysctl-read`, and POSIX shared
+  memory allowed (not a strong boundary against hostile code),
+- `ulimit -t` bounds CPU time per process to the command timeout plus 5 seconds,
+  and `ulimit -f` bounds each file to 1 GiB (2,097,152 512-byte blocks),
 - `HOME`, `TMPDIR`, `NUGET_PACKAGES`, and XDG directories are redirected inside
   the workspace.
 
-It runs commands directly on the host and does **not** enforce memory or PID
-limits. It is deprecated by Apple and is a compatibility fallback for hosts
-without Docker, not the recommended sandbox for untrusted code.
+It runs commands directly on the host and does **not** enforce memory, CPU-core,
+or PID limits. The CPU-time and file-size limits apply per process or per file,
+not as an aggregate cap over child processes; spawned children inherit the
+same limits. It is deprecated by Apple and is a compatibility fallback for
+hosts without Docker, not the recommended sandbox for untrusted code.
 
 ## Source extraction
 

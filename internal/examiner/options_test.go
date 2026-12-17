@@ -13,6 +13,9 @@ func TestOptionsRejectInvalidBaseURLBeforeRunning(t *testing.T) {
 			if _, err := (Options{Root: t.TempDir(), ModelName: "m", BaseURL: baseURL}).withDefaults(); err == nil {
 				t.Fatalf("withDefaults accepted invalid base URL %q", baseURL)
 			}
+			if _, err := (Options{Root: t.TempDir(), ModelName: "m", ExaminerBaseURL: baseURL}).withDefaults(); err == nil {
+				t.Fatalf("withDefaults accepted invalid examiner base URL %q", baseURL)
+			}
 		})
 	}
 }

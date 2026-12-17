@@ -50,6 +50,12 @@ type Options struct {
 	BaseURL string
 	APIKey  string
 
+	// ExaminerBaseURL is the inference endpoint used by the examining agent,
+	// when it is distinct from or explicitly shared with the testee endpoint.
+	// When empty, examiner/server.json records null fields with reasons.
+	ExaminerBaseURL string
+	ExaminerAPIKey  string
+
 	Harness               string
 	HarnessVersion        string
 	ExaminerProvider      string
@@ -107,6 +113,11 @@ func (o Options) withDefaults() (Options, error) {
 	if strings.TrimSpace(o.BaseURL) != "" {
 		if err := inference.ValidateBaseURL(o.BaseURL); err != nil {
 			return o, err
+		}
+	}
+	if strings.TrimSpace(o.ExaminerBaseURL) != "" {
+		if err := inference.ValidateBaseURL(o.ExaminerBaseURL); err != nil {
+			return o, fmt.Errorf("examiner base URL: %w", err)
 		}
 	}
 	if o.Attempts == 0 {

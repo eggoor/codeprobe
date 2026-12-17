@@ -33,8 +33,10 @@ the model score.
 - Docker for isolated execution. Docker is the default backend.
 - On macOS, `/usr/bin/sandbox-exec` is available as an explicit compatibility
   backend. It runs commands directly on the host with broad process and Mach
-  access, denies network and writes outside the workspace, but cannot enforce
-  memory or PID limits. Prefer Docker for untrusted code.
+  access, denies network and writes outside the workspace, has global
+  file-metadata reads, uses per-process CPU-time and per-file size `ulimit`
+  caps, and cannot enforce memory, CPU-core or PID limits. Prefer Docker for
+  untrusted code.
 
 ## Build
 
@@ -148,7 +150,8 @@ Important `run` flags:
 | `--target-framework` | `net10.0` | Target framework written into prompts and expected in submissions. |
 | `--streaming` | on | Disabled with `--no-stream`; TTFT is then recorded as unavailable. |
 | `--no-warmup` | off | Skip the untimed warm-up request. |
-| `--base-url` | model registry | Override the inference endpoint. |
+| `--base-url` | model registry | Override the testee inference endpoint. |
+| `--examiner-base-url` | unset | Inference endpoint used by the examining agent, if known. Metadata is probed independently; when it matches the testee endpoint, shared use is recorded explicitly. `CODPROBE_EXAMINER_API_KEY` is used as its bearer token when set. |
 
 See `codeprobe run -h` for every flag.
 
@@ -177,10 +180,11 @@ Generated code is untrusted.
   directly on the host.
 - **sandbox-exec backend** (macOS, explicit): runs commands directly on the
   host under a deprecated Seatbelt profile that denies network and writes
-  outside the workspace, uses `ulimit` for CPU time and file size, and cannot
-  enforce memory or PID limits. It allows all process operations and Mach
-  service lookups, so it is a compatibility fallback for hosts without Docker,
-  not a strong sandbox for hostile code.
+  outside the workspace, permits global file-metadata reads and broad process
+  and Mach operations, applies per-process CPU-time and per-file size `ulimit`
+  caps, and cannot enforce memory, CPU-core or PID limits. It is a
+  compatibility fallback for hosts without Docker, not a strong sandbox for
+  hostile code.
 - Builds and programs run in a disposable execution tree, so the submitted
   `code/` directory remains exactly as received.
 - Source extraction rejects absolute paths, traversal, duplicates, reserved
@@ -231,6 +235,13 @@ are kept distinct. Raw command output and server responses are saved under
 Supported model-file probes include GGUF and safetensors metadata, SHA-256
 hashing, file sizes and total blob size. The inference server is probed through
 `/v1/models`, `/health`, `/version`, `/props`, and `/metrics` when available.
+
+Examiner self-metadata is collected separately from testee metadata.
+`examiner/server.json` is never copied from `testee/server.json`: when
+`--examiner-base-url` is not configured, its fields are `null` with reasons and
+evidence in `raw/server/examiner/`; when a configured examiner endpoint matches
+the testee endpoint, both server records explicitly mark the server as shared
+because concurrent examiner and testee load may interfere with timing.
 
 ## Development
 

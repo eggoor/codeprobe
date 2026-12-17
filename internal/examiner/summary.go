@@ -173,15 +173,19 @@ func (r *runner) renderSummary(quality scoring.QualityReport) string {
 		builder.WriteString("- The result is provisional because metadata completeness or run quality is below 70.\n")
 	}
 	if r.opts.BackendName == "sandbox-exec" || record.Settings.Backend == "sandbox-exec" {
-		builder.WriteString("- The macOS `sandbox-exec` backend runs commands directly on the host with broad process and Mach access, denies network and file writes outside the workspace, and cannot enforce memory or PID limits. Prefer Docker for untrusted code.\n")
+		builder.WriteString("- The macOS `sandbox-exec` backend runs commands directly on the host with broad process and Mach access, denies network and file writes outside the workspace, permits global file-metadata reads, applies per-process CPU-time and per-file size caps, and cannot enforce memory, CPU-core or PID limits. Prefer Docker for untrusted code.\n")
 	}
 	if r.opts.TargetFramework == "net10.0" && r.testeeEnvironment.DotNet.Version != nil {
 		builder.WriteString("- The build host toolchain is recorded in `testee/environment.json`; verify that it supports the target framework.\n")
 	}
 	builder.WriteString("- Generated code executed only through the configured backend; see `run.json.settings.backend_details` for its enforced guarantees.\n")
 	builder.WriteString("- No model failure was retried.\n")
-	if record.Settings.Provider == "openai-compatible" {
-		builder.WriteString("- `examiner/server.json` mirrors `testee/server.json` when the examiner and testee use the same inference endpoint; compare the two environment files to confirm co-location.\n")
+	if r.examinerServer.Shared.Shared != nil && *r.examinerServer.Shared.Shared {
+		builder.WriteString("- The examiner and testee use the same configured inference endpoint; concurrent examiner and testee requests may interfere with timing measurements.\n")
+	} else if r.examinerServer.API.BaseURL == nil {
+		builder.WriteString("- The examiner inference server endpoint was not configured for the harness; `examiner/server.json` records null fields with reasons and its sharing with the testee server is unknown.\n")
+	} else {
+		builder.WriteString("- The examiner and testee inference endpoints differ in configuration, but distinct physical servers cannot be verified.\n")
 	}
 	if r.serverMetadata.Shared.Shared == nil {
 		builder.WriteString("- Concurrent use of the inference server could not be observed; exclusive access is not guaranteed.\n")

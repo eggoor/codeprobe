@@ -55,14 +55,15 @@ func (s *sandboxBackend) Details() map[string]string {
 	return map[string]string{
 		"backend":            "sandbox-exec",
 		"network":            "denied",
-		"file_read":          "system directories, .NET installation, and the workspace",
+		"file_read":          "explicit system paths, .NET installation, and workspace contents; file metadata is readable globally",
 		"file_write":         "workspace and /dev only",
 		"timeout_enforced":   "true",
-		"cpu_time_enforced":  "true (ulimit -t)",
-		"file_size_enforced": "true (ulimit -f)",
+		"cpu_time_enforced":  "true (ulimit -t, per process)",
+		"cpu_cores_enforced": "false",
+		"file_size_enforced": "true (ulimit -f, per file)",
 		"memory_enforced":    "false (macOS sandbox-exec has no memory limit)",
 		"pid_limit_enforced": "false",
-		"broad_operations":   "all process operations and Mach service lookups are allowed",
+		"broad_operations":   "all process operations, Mach service lookups, sysctl-read, and POSIX shared memory are allowed",
 		"warning":            "sandbox-exec is deprecated and runs commands directly on the host with broad process/Mach access; use Docker for untrusted code",
 	}
 }

@@ -43,7 +43,11 @@ passes.
 1. Create the run directory.
 2. Validate the model registry, task catalog, and selected tasks.
 3. Collect testee environment, model, and server metadata; write raw evidence.
-4. Collect examiner environment/model/server metadata.
+4. Collect examiner environment/model metadata and independently probe the
+   examiner inference server when configured (`--examiner-base-url`). Without a
+   configured examiner endpoint, `examiner/server.json` keeps values `null`
+   with reasons and status evidence; it never copies `testee/server.json`.
+   Identical configured testee and examiner endpoints are recorded as shared.
 5. Score metadata and write `metadata-score.json` and the initial `run.json`.
 6. Preflight the execution backend and inference provider.
 7. Run the untimed warm-up request (unless disabled).

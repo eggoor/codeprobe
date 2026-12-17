@@ -50,6 +50,7 @@ type runner struct {
 	modelMetadata     metadata.ModelMetadata
 	serverMetadata    metadata.ServerMetadata
 	examinerEnv       metadata.Environment
+	examinerServer    metadata.ServerMetadata
 	stats             metadata.ExaminerStats
 	metadataScore     metadata.MetadataScoreReport
 
@@ -240,7 +241,7 @@ func (r *runner) execute(ctx context.Context) error {
 	if err := r.writeEvidence("raw/model", modelRaw); err != nil {
 		return err
 	}
-	examinerEnvironment, examinerRaw := metadata.CollectExaminerEnvironment(ctx, r.opts.Root, baseURL)
+	examinerEnvironment, examinerRaw := metadata.CollectExaminerEnvironment(ctx, r.opts.Root, r.opts.ExaminerBaseURL)
 	r.examinerEnv = examinerEnvironment
 	rewritten := make(map[string][]byte, len(examinerRaw))
 	for name, data := range examinerRaw {
@@ -264,6 +265,24 @@ func (r *runner) execute(ctx context.Context) error {
 		ContextWindow:  r.opts.ExaminerContextWindow,
 		SystemPrompt:   r.opts.SystemPrompt,
 	}, r.examinerEnv)
+
+	examinerServer, examinerServerRaw := metadata.CollectExaminerServer(ctx, metadata.ExaminerServerInput{
+		BaseURL:       r.opts.ExaminerBaseURL,
+		APIKey:        r.opts.ExaminerAPIKey,
+		Client:        client,
+		TesteeBaseURL: baseURL,
+	})
+	r.examinerServer = examinerServer
+	if err := r.writeEvidence("raw/server", examinerServerRaw); err != nil {
+		return err
+	}
+	if examinerServer.Shared.Shared != nil && *examinerServer.Shared.Shared {
+		shared := true
+		r.serverMetadata.Shared.Shared = &shared
+		r.serverMetadata.Shared.Note = "the configured examiner inference endpoint equals the testee endpoint; examiner and testee requests share this server and may interfere with timing measurements"
+		r.serverMetadata.Shared.Evidence = append(r.serverMetadata.Shared.Evidence,
+			"configured testee base URL equals configured examiner base URL (see examiner/server.json)")
+	}
 
 	if err := r.writeMetadataArtifacts(examinerModel); err != nil {
 		return err
@@ -372,7 +391,7 @@ func (r *runner) writeMetadataArtifacts(examinerModel metadata.ExaminerModel) er
 	if err := r.runDir.WriteJSON("examiner/model.json", examinerModel); err != nil {
 		return err
 	}
-	if err := r.runDir.WriteJSON("examiner/server.json", r.serverMetadata); err != nil {
+	if err := r.runDir.WriteJSON("examiner/server.json", r.examinerServer); err != nil {
 		return err
 	}
 	if err := r.runDir.WriteJSON("examiner/stats.json", r.stats); err != nil {
