@@ -237,10 +237,18 @@ func TestHostReaderPlausible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if sample.CPUPct == nil {
+	// On Linux, CPU usage is computed as a delta between /proc/stat readings,
+	// which advance in 10 ms ticks; the first read only primes the baseline,
+	// so retry with a short wait to let the counters advance.
+	for i := 0; i < 10 && sample.CPUPct == nil; i++ {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("waiting for CPU usage sample: %v", ctx.Err())
+		case <-time.After(200 * time.Millisecond):
+		}
 		sample, err = reader.Read(ctx)
 		if err != nil {
-			t.Fatalf("second read: %v", err)
+			t.Fatalf("read: %v", err)
 		}
 	}
 	if sample.CPUPct == nil {
