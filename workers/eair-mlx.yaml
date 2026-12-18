@@ -7,7 +7,7 @@
   loads_agents_md: true
   strength: 3
   cost: free
-  disabled_till: 2026-12-18T00:00:00Z
+  disabled_till: 2026-12-18T22:00:00Z
   models: [mlx/mlx-community/flint-mixed-3-4bit]
   usage: opencode-db
   usage_db: ~/.local/share/opencode/opencode.db
