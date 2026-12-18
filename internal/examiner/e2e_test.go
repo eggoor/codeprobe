@@ -21,7 +21,7 @@ const fakeSubmission = "```xml file=App.csproj\n" +
 	"<Project Sdk=\"Microsoft.NET.Sdk\">\n" +
 	"  <PropertyGroup>\n" +
 	"    <OutputType>Exe</OutputType>\n" +
-	"    <TargetFramework>net11.0</TargetFramework>\n" +
+	"    <TargetFramework>net10.0</TargetFramework>\n" +
 	"    <ImplicitUsings>enable</ImplicitUsings>\n" +
 	"  </PropertyGroup>\n" +
 	"</Project>\n" +
@@ -191,7 +191,7 @@ func TestEndToEndRun(t *testing.T) {
 		MaxTokens:      2048,
 		Streaming:      true,
 		StreamingSet:   true,
-		Stack:          "csharp-dotnet@net11.0",
+		Stack:          "csharp-dotnet@net10.0",
 		BackendName:    "sandbox-exec",
 		Warmup:         true,
 		ResultsRoot:    filepath.Join(root, "results"),
