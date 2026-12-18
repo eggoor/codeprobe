@@ -108,8 +108,15 @@ func TestSamplerStartStop(t *testing.T) {
 	if summary.Notes[notePeakVRAM] != "nvidia-smi is not available" {
 		t.Fatalf("note = %q, want nvidia-smi is not available", summary.Notes[notePeakVRAM])
 	}
-	if len(summary.Notes) != 5 {
-		t.Fatalf("notes = %v, want five GPU notes", summary.Notes)
+	wantNotes := 5
+	if runtime.GOOS == "darwin" {
+		wantNotes = 6
+		if summary.Notes[notePeakRAM] != "value includes file cache" {
+			t.Fatalf("peak ram note = %q, want macOS file cache note", summary.Notes[notePeakRAM])
+		}
+	}
+	if len(summary.Notes) != wantNotes {
+		t.Fatalf("notes = %v, want %d notes", summary.Notes, wantNotes)
 	}
 
 	again := sampler.Stop()

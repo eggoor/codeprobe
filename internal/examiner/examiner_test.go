@@ -1,33 +1,11 @@
 package examiner
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/eggoor/codeprobe/internal/execution"
 	"github.com/eggoor/codeprobe/internal/task"
 )
-
-func TestBuildPromptContainsContextAndFormat(t *testing.T) {
-	prompt := BuildPrompt("Do the thing.", "net10.0")
-	for _, want := range []string{"Do the thing.", "net10.0", "file=Program.cs", "third-party"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("prompt does not contain %q:\n%s", want, prompt)
-		}
-	}
-}
-
-func TestBuildDiagnosticsCountsUniqueWarnings(t *testing.T) {
-	log := `Program.cs(1,1): warning CS0168: unused variable
-Program.cs(2,1): error CS1002: ; expected
-Build succeeded.
-    1 Warning(s)
-    1 Error(s)`
-	warnings, errors := BuildDiagnostics(log)
-	if warnings != 1 || errors != 1 {
-		t.Fatalf("warnings/errors = %d/%d, want 1/1", warnings, errors)
-	}
-}
 
 func TestEvaluateCheckNormalizesOutput(t *testing.T) {
 	check := task.Check{Name: "text", Type: task.CheckStdoutEquals, Value: "hello\nworld\n"}

@@ -189,6 +189,9 @@ func TestValidateNeutralRawCommands(t *testing.T) {
 				if err != nil {
 					t.Fatalf("unexpected ValidateNeutral error: %v", err)
 				}
+				if err := Validate(spec); err != nil {
+					t.Fatalf("unexpected Validate error: %v", err)
+				}
 				return
 			}
 			if err == nil {
@@ -197,10 +200,11 @@ func TestValidateNeutralRawCommands(t *testing.T) {
 			if !strings.Contains(err.Error(), test.wantText) {
 				t.Errorf("error %q does not contain %q", err, test.wantText)
 			}
-			// Migration compatibility: Validate itself still accepts commands
-			// with the automatic stack selection.
-			if err := Validate(spec); err != nil {
-				t.Errorf("Validate unexpectedly rejected compatible task: %v", err)
+			// Validate now enforces neutral rules too.
+			if err := Validate(spec); err == nil {
+				t.Fatal("expected Validate error")
+			} else if !strings.Contains(err.Error(), test.wantText) {
+				t.Errorf("Validate error %q does not contain %q", err, test.wantText)
 			}
 		})
 	}

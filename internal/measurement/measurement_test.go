@@ -145,3 +145,58 @@ func TestCollectStreamKeepsLastServerTimings(t *testing.T) {
 		t.Errorf("QueueMS = %v, want %v", result.ServerTimings.QueueMS, lastQueue)
 	}
 }
+
+func TestAggregateRatesUseOnlyRequestsWithMatchingTiming(t *testing.T) {
+	decode := 1000.0
+	prefill := 500.0
+	requests := []RequestMetrics{
+		{PromptTokens: 50, CompletionTokens: 100, TotalTokens: 150, PrefillMS: &prefill, DecodeMS: &decode, Success: true, TokenSource: TokenSourceServer},
+		{PromptTokens: 50, CompletionTokens: 100, TotalTokens: 150, Success: true, TokenSource: TokenSourceServer}, // no timings
+	}
+	snapshot := Aggregate(requests, 0, nil)
+
+	// Totals remain unchanged.
+	if snapshot.Tokens.PromptTokens != 100 || snapshot.Tokens.CompletionTokens != 200 || snapshot.Tokens.TotalTokens != 300 {
+		t.Fatalf("totals = %+v", snapshot.Tokens)
+	}
+	// Prompt rate uses only the timed request.
+	if !almostEqual(snapshot.Throughput.PromptTokensPerS, 100) {
+		t.Errorf("PromptTokensPerS = %v, want 100", snapshot.Throughput.PromptTokensPerS)
+	}
+	// Generation rate uses only the timed request: 100 tokens / 1s = 100, not 200.
+	if !almostEqual(snapshot.Throughput.GenerationTokensPerS, 100) {
+		t.Errorf("GenerationTokensPerS = %v, want 100", snapshot.Throughput.GenerationTokensPerS)
+	}
+	if snapshot.Throughput.PerRequestPromptTokensPerS.Count != 1 {
+		t.Errorf("prompt rate count = %d, want 1", snapshot.Throughput.PerRequestPromptTokensPerS.Count)
+	}
+	if snapshot.Throughput.PerRequestGenerationTokensPerS.Count != 1 {
+		t.Errorf("generation rate count = %d, want 1", snapshot.Throughput.PerRequestGenerationTokensPerS.Count)
+	}
+}
+
+func TestAggregatePromptRatesExcludeCachedPromptTokens(t *testing.T) {
+	prefill := 1000.0
+	requests := []RequestMetrics{
+		{PromptTokens: 100, CachedPromptTokens: 40, CompletionTokens: 10, TotalTokens: 110, PrefillMS: &prefill, Success: true, TokenSource: TokenSourceServer},
+		{PromptTokens: 80, CachedPromptTokens: 80, CompletionTokens: 10, TotalTokens: 90, PrefillMS: &prefill, Success: true, TokenSource: TokenSourceServer}, // fully cached
+	}
+	snapshot := Aggregate(requests, 0, nil)
+
+	if snapshot.Tokens.PromptTokens != 180 || snapshot.Tokens.CachedPromptTokens != 120 {
+		t.Fatalf("totals = %+v", snapshot.Tokens)
+	}
+	// Only uncached prompt tokens count: (100-40)=60 over 1s. Fully cached request excluded.
+	if !almostEqual(snapshot.Throughput.PromptTokensPerS, 60) {
+		t.Errorf("PromptTokensPerS = %v, want 60", snapshot.Throughput.PromptTokensPerS)
+	}
+	if !almostEqual(snapshot.Timing.PromptReadingS, 1.0) {
+		t.Errorf("PromptReadingS = %v, want 1.0 (fully cached request excluded)", snapshot.Timing.PromptReadingS)
+	}
+	if snapshot.Throughput.PerRequestPromptTokensPerS.Count != 1 {
+		t.Fatalf("prompt rate count = %d, want 1", snapshot.Throughput.PerRequestPromptTokensPerS.Count)
+	}
+	if !almostEqual(snapshot.Throughput.PerRequestPromptTokensPerS.Mean, 60) {
+		t.Errorf("per-request prompt mean = %v, want 60", snapshot.Throughput.PerRequestPromptTokensPerS.Mean)
+	}
+}

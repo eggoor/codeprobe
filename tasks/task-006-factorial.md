@@ -31,13 +31,10 @@ Create a command-line application that accepts one integer `n` from 0 through 20
 
 ```json
 {
-  "build": {
-    "command": "dotnet build App.csproj -c Release --nologo"
-  },
   "runs": [
     {
       "name": "zero",
-      "command": "dotnet run --project App.csproj -c Release --no-build -- 0",
+      "args": ["0"],
       "timeout_seconds": 30,
       "checks": [
         {"name": "zero-exit-code", "type": "exit_code", "exit_code": 0},
@@ -46,7 +43,7 @@ Create a command-line application that accepts one integer `n` from 0 through 20
     },
     {
       "name": "twenty",
-      "command": "dotnet run --project App.csproj -c Release --no-build -- 20",
+      "args": ["20"],
       "timeout_seconds": 30,
       "checks": [
         {"name": "twenty-exit-code", "type": "exit_code", "exit_code": 0},
@@ -55,7 +52,7 @@ Create a command-line application that accepts one integer `n` from 0 through 20
     },
     {
       "name": "out-of-range",
-      "command": "dotnet run --project App.csproj -c Release --no-build -- 21",
+      "args": ["21"],
       "timeout_seconds": 30,
       "checks": [
         {"name": "range-exit-code", "type": "exit_code", "exit_code": 2},

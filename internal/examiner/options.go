@@ -33,6 +33,8 @@ type Options struct {
 	// is set, streaming is enabled so TTFT is measurable.
 	StreamingSet    bool
 	TargetFramework string
+	Stack           string
+	ProjectDir      string
 	RequestTimeout  time.Duration
 	SystemPrompt    string
 
@@ -67,37 +69,6 @@ type Options struct {
 	Now func() time.Time
 }
 
-// OutputFormatInstructions is appended to every task prompt so submissions
-// are machine-extractable.
-const OutputFormatInstructions = `
-## Response format
-
-Return the complete project as fenced code blocks. Put the relative file path in the fence info string using ` + "`file=`" + `, for example:
-
-` + "```csharp file=Program.cs" + `
-Console.WriteLine("hello");
-` + "```" + `
-
-` + "```xml file=App.csproj" + `
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-  </PropertyGroup>
-</Project>
-` + "```" + `
-
-Rules:
-
-- Include every file required to build and run the project.
-- Use the exact target framework from the evaluation context.
-- Do not reference third-party NuGet packages or other projects.
-- Do not write explanations or any text outside the fenced code blocks.
-`
-
-// DefaultSystemPrompt is recorded by hash in run.json.
-const DefaultSystemPrompt = `You are a precise C# engineer. Implement the requested console application exactly. Return only fenced code blocks with file= path attributes. Never use third-party packages.`
-
 var targetFrameworkPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
 
 func (o Options) withDefaults() (Options, error) {
@@ -130,7 +101,7 @@ func (o Options) withDefaults() (Options, error) {
 		o.Streaming = true
 	}
 	if o.MaxTokens <= 0 {
-		o.MaxTokens = 4096
+		o.MaxTokens = 16384
 	}
 	if o.Temperature == nil {
 		value := 0.2
@@ -144,17 +115,27 @@ func (o Options) withDefaults() (Options, error) {
 		value := int64(42)
 		o.Seed = &value
 	}
-	if o.TargetFramework == "" {
-		o.TargetFramework = "net10.0"
-	}
-	if !targetFrameworkPattern.MatchString(o.TargetFramework) {
-		return o, fmt.Errorf("invalid target framework %q", o.TargetFramework)
+	o.Stack = strings.TrimSpace(o.Stack)
+	o.TargetFramework = strings.TrimSpace(o.TargetFramework)
+	o.ProjectDir = strings.TrimSpace(o.ProjectDir)
+	if o.TargetFramework != "" {
+		if !targetFrameworkPattern.MatchString(o.TargetFramework) {
+			return o, fmt.Errorf("invalid target framework %q", o.TargetFramework)
+		}
+		if o.Stack != "" {
+			if strings.Contains(o.Stack, "@") || !isCSharpStackSelector(o.Stack) {
+				return o, errors.New("set either --stack or --target-framework, not both (target framework is a shorthand for --stack csharp-dotnet@<tfm>)")
+			}
+			// Stack selects C# without a version; TargetFramework supplies the version.
+			o.Stack = "csharp-dotnet@" + o.TargetFramework
+			o.TargetFramework = ""
+		} else {
+			o.Stack = "csharp-dotnet@" + o.TargetFramework
+			o.TargetFramework = ""
+		}
 	}
 	if o.RequestTimeout <= 0 {
 		o.RequestTimeout = 30 * time.Minute
-	}
-	if o.SystemPrompt == "" {
-		o.SystemPrompt = DefaultSystemPrompt
 	}
 	if o.BackendName == "" {
 		o.BackendName = "auto"
@@ -177,15 +158,11 @@ func (o Options) withDefaults() (Options, error) {
 	return o, nil
 }
 
-// BuildPrompt appends the evaluation context and response format to a task
-// prompt. The returned text is exactly what is sent to the model.
-func BuildPrompt(prompt, targetFramework string) string {
-	var builder strings.Builder
-	builder.WriteString(prompt)
-	builder.WriteString("\n\n## Evaluation context\n\n")
-	builder.WriteString("- Target framework: `" + targetFramework + "`\n")
-	builder.WriteString("- Language: C# (.NET console application)\n")
-	builder.WriteString("- The project is built with `dotnet build` in Release configuration.\n")
-	builder.WriteString(OutputFormatInstructions)
-	return builder.String()
+func isCSharpStackSelector(selector string) bool {
+	switch strings.ToLower(strings.TrimSpace(selector)) {
+	case "csharp-dotnet", "csharp", "c#", "dotnet", ".net":
+		return true
+	default:
+		return false
+	}
 }

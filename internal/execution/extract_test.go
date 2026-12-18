@@ -62,12 +62,15 @@ func TestExtractFilesRejectsDuplicatePath(t *testing.T) {
 
 func TestExtractFilesRejectsPackageReference(t *testing.T) {
 	response := "```xml file=App.csproj\n<PackageReference Include=\"x\" />\n```\n"
-	_, err := ExtractFiles(response, task.SourcePolicy{ForbidPackageReferences: true})
+	_, err := ExtractFiles(response, task.SourcePolicy{ForbiddenPatterns: []string{`(?i)<PackageReference\b`}})
 	if err == nil {
 		t.Fatal("expected a package reference policy error")
 	}
-	if !strings.Contains(err.Error(), "NuGet") {
-		t.Errorf("error = %v, want NuGet mention", err)
+	if !IsPolicyViolation(err) {
+		t.Fatalf("IsPolicyViolation(%v) = false, want true", err)
+	}
+	if !strings.Contains(err.Error(), "forbidden pattern") {
+		t.Errorf("error = %v, want forbidden pattern mention", err)
 	}
 }
 
@@ -211,7 +214,7 @@ func TestExtractFilesClassifiesPolicyViolations(t *testing.T) {
 		{
 			name:     "package reference",
 			response: "```xml file=App.csproj\n<PackageReference Include=\"x\" />\n```\n",
-			policy:   task.SourcePolicy{ForbidPackageReferences: true},
+			policy:   task.SourcePolicy{ForbiddenPatterns: []string{`(?i)<PackageReference\b`}},
 		},
 		{
 			name:     "path traversal",

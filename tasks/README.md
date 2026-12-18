@@ -5,7 +5,7 @@ Benchmark tasks are Markdown files with simple front matter. Each task contains
 sections; the execution section holds one fenced JSON block with the build
 command, run commands, deterministic checks, and source policy.
 
-The bundled catalog goes from trivial to hard:
+The bundled catalog goes from trivial to expert:
 
 | Task | Difficulty |
 |---|---|
@@ -17,6 +17,11 @@ The bundled catalog goes from trivial to hard:
 | `task-006-factorial` | medium |
 | `task-007-word-frequency` | medium-hard |
 | `task-008-json-scoreboard` | hard |
+| `task-009-fix-interval-merge` | hard |
+| `task-010-extend-inventory` | hard |
+| `task-011-refactor-report` | expert |
+| `task-012-expression-evaluator` | expert |
+| `task-013-task-scheduler` | expert |
 
 Task IDs must match filenames, and difficulty must not decrease as IDs
 increase. Validate changes with:

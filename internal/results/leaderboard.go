@@ -353,14 +353,38 @@ func roundTo2(value float64) float64 {
 	return math.Round(value*100) / 100
 }
 
+// formatExcludedRuns formats the excluded runs line.
+// Returns empty string if there are no excluded runs.
+func formatExcludedRuns(excluded map[string]int) string {
+	if len(excluded) == 0 {
+		return ""
+	}
+	var reasons []string
+	for reason := range excluded {
+		reasons = append(reasons, reason)
+	}
+	sort.Strings(reasons)
+	var reasonStrs []string
+	for _, reason := range reasons {
+		reasonStrs = append(reasonStrs, fmt.Sprintf("%s %d", reason, excluded[reason]))
+	}
+	return fmt.Sprintf("Excluded runs: %s.\n", strings.Join(reasonStrs, ", "))
+}
+
 // RenderLeaderboard renders the leaderboard as Markdown.
 func RenderLeaderboard(leaderboard Leaderboard) string {
 	var builder strings.Builder
 	builder.WriteString("# Leaderboard\n\n")
+
 	if len(leaderboard.Cohorts) == 0 {
-		builder.WriteString("No completed runs to show.\n")
+		builder.WriteString("No completed runs to show.\n\n")
+		excludedLine := formatExcludedRuns(leaderboard.Excluded)
+		if excludedLine != "" {
+			builder.WriteString(excludedLine)
+		}
 		return builder.String()
 	}
+
 	anyProvisional := false
 	for _, cohort := range leaderboard.Cohorts {
 		hash := cohort.TaskSetSHA256
@@ -373,7 +397,7 @@ func RenderLeaderboard(leaderboard Leaderboard) string {
 		for _, entry := range cohort.Entries {
 			model := escapeTableCell(entry.ModelName)
 			if entry.Provisional {
-				model += "*"
+				model += "\\*"
 				anyProvisional = true
 			}
 			fmt.Fprintf(
@@ -397,7 +421,11 @@ func RenderLeaderboard(leaderboard Leaderboard) string {
 		builder.WriteString("\n")
 	}
 	if anyProvisional {
-		builder.WriteString("* Provisional entry: metadata completeness or run quality is below 70.\n\n")
+		builder.WriteString("\\* Provisional entry: metadata completeness or run quality is below 70.\n\n")
+	}
+	excludedLine := formatExcludedRuns(leaderboard.Excluded)
+	if excludedLine != "" {
+		builder.WriteString(excludedLine + "\n")
 	}
 	builder.WriteString("Generation tokens/s and TTFT depend on hardware and server configuration and never affect the rank.\n")
 	return builder.String()

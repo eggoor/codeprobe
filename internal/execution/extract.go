@@ -42,9 +42,6 @@ func policyError(format string, args ...any) error {
 	return &ExtractionError{Message: fmt.Sprintf(format, args...), Policy: true}
 }
 
-var packageReferencePattern = regexp.MustCompile(`(?i)<PackageReference\b`)
-var projectReferencePattern = regexp.MustCompile(`(?i)<ProjectReference\b`)
-
 // ExtractFiles parses fenced code blocks whose info string names a relative
 // file path, for example:
 //
@@ -106,16 +103,6 @@ func ExtractFiles(response string, policy task.SourcePolicy) ([]SourceFile, erro
 			}
 			if expression.Match(content) {
 				return nil, policyError("file %q matches forbidden pattern %q", cleaned, pattern)
-			}
-		}
-		if policy.ForbidPackageReferences {
-			if packageReferencePattern.Match(content) {
-				return nil, policyError(
-					"file %q references a third-party NuGet package, which the task forbids", cleaned)
-			}
-			if projectReferencePattern.Match(content) {
-				return nil, policyError(
-					"file %q references another project, which the task forbids", cleaned)
 			}
 		}
 

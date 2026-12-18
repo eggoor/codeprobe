@@ -249,9 +249,6 @@ func (a *Adapter) SourceRules(resolved stack.Resolved) (stack.SourcePolicy, erro
 		ForbidDependencies: true,
 		ForbiddenPatterns: []string{
 			`(?m)^\s*(?:import|from)\s+(?:pip|ensurepip)\b`,
-			`(?s)\b(?:subprocess\.\w+|os\.system|os\.popen|runpy\.\w+)\s*\([^)]*\b(?:pip|ensurepip)\b`,
-			`(?i)\bpython[0-9.]*\s+-m\s+(?:pip|ensurepip)\b`,
-			`(?i)\b(?:pip|ensurepip)\b\s+install\b`,
 		},
 	}, nil
 }

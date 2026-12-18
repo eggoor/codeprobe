@@ -349,6 +349,7 @@ Console.WriteLine("hello");
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>%s</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 </Project>
 ` + "```" + `

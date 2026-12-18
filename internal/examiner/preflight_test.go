@@ -12,9 +12,11 @@ import (
 
 	"github.com/eggoor/codeprobe/internal/execution"
 	"github.com/eggoor/codeprobe/internal/results"
+	"github.com/eggoor/codeprobe/internal/stack"
+	"github.com/eggoor/codeprobe/internal/stack/csharp"
 )
 
-func newPreflightRunner(t *testing.T, backend execution.Backend, framework string) *runner {
+func newPreflightRunner(t *testing.T, backend execution.Backend, resolved stack.Resolved, adapter stack.ExecutableAdapter) *runner {
 	t.Helper()
 	runDir, err := results.Create(t.TempDir(), "test-model", time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC))
 	if err != nil {
@@ -22,7 +24,6 @@ func newPreflightRunner(t *testing.T, backend execution.Backend, framework strin
 	}
 	return &runner{
 		opts: Options{
-			TargetFramework: framework,
 			Limits: execution.Limits{
 				CPUCores:       2,
 				MemoryBytes:    1 << 30,
@@ -30,8 +31,10 @@ func newPreflightRunner(t *testing.T, backend execution.Backend, framework strin
 				MaxOutputBytes: 1 << 20,
 			},
 		},
-		runDir:  runDir,
-		backend: backend,
+		runDir:   runDir,
+		backend:  backend,
+		resolved: resolved,
+		adapter:  adapter,
 	}
 }
 
@@ -44,22 +47,39 @@ func readPreflightLog(t *testing.T, r *runner) string {
 	return string(data)
 }
 
-func TestToolchainProgramDoesNotDependOnImplicitUsings(t *testing.T) {
-	if !strings.Contains(toolchainProgramSource, "System.Console.WriteLine") {
-		t.Errorf("toolchain program must use a fully qualified call, got %q", toolchainProgramSource)
+func resolveCSharp(t *testing.T, selector string) (stack.Resolved, stack.ExecutableAdapter) {
+	t.Helper()
+	registry := stack.NewRegistry()
+	adapter := csharp.New()
+	if err := registry.Register(adapter); err != nil {
+		t.Fatal(err)
 	}
+	resolver, err := stack.NewResolver(registry, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := resolver.Resolve(context.Background(), stack.ResolveOptions{Selector: selector})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved, adapter
 }
 
 func TestVerifyToolchainSuccess(t *testing.T) {
+	resolved, adapter := resolveCSharp(t, "csharp-dotnet@net10.0")
 	backend := &scriptedBackend{
 		results: map[string]execution.Result{
 			"build": {ExitCode: 0, Stdout: "Build succeeded.\n"},
-			"run":   {ExitCode: 0, Stdout: "codeprobe-toolchain-ok\r\n"},
+			"run":   {ExitCode: 0, Stdout: "codeprobe-toolchain-ok\n10.0.0\n"},
 		},
 	}
-	r := newPreflightRunner(t, backend, "net10.0")
-	if err := r.verifyToolchain(context.Background()); err != nil {
+	r := newPreflightRunner(t, backend, resolved, adapter)
+	version, err := r.verifyToolchain(context.Background())
+	if err != nil {
 		t.Fatalf("verifyToolchain() error = %v", err)
+	}
+	if version != "10.0.0" {
+		t.Fatalf("version = %q, want 10.0.0", version)
 	}
 	if len(backend.calls) != 2 {
 		t.Fatalf("backend calls = %d, want 2", len(backend.calls))
@@ -93,21 +113,22 @@ func TestVerifyToolchainSuccess(t *testing.T) {
 }
 
 func TestVerifyToolchainBuildFailureSkipsRun(t *testing.T) {
+	resolved, adapter := resolveCSharp(t, "csharp-dotnet@net8.0")
 	backend := &scriptedBackend{
 		results: map[string]execution.Result{
 			"build": {ExitCode: 1, Stdout: "error NETSDK1045", Stderr: "build boom"},
-			"run":   {ExitCode: 0, Stdout: "codeprobe-toolchain-ok\n"},
+			"run":   {ExitCode: 0, Stdout: "codeprobe-toolchain-ok\n8.0.0\n"},
 		},
 	}
-	r := newPreflightRunner(t, backend, "net8.0")
-	err := r.verifyToolchain(context.Background())
+	r := newPreflightRunner(t, backend, resolved, adapter)
+	_, err := r.verifyToolchain(context.Background())
 	if err == nil {
 		t.Fatal("verifyToolchain() error = nil, want build failure")
 	}
 	if len(backend.calls) != 1 || backend.calls[0].Name != "build" {
 		t.Fatalf("backend calls = %+v, want only build", backend.calls)
 	}
-	for _, want := range []string{"net8.0", "test", "build", "build boom", "--target-framework"} {
+	for _, want := range []string{"C# on .NET", "net8.0", "build", "build boom", "--stack"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error missing %q: %v", want, err)
 		}
@@ -119,18 +140,19 @@ func TestVerifyToolchainBuildFailureSkipsRun(t *testing.T) {
 }
 
 func TestVerifyToolchainRunFailure(t *testing.T) {
+	resolved, adapter := resolveCSharp(t, "csharp-dotnet@net10.0")
 	backend := &scriptedBackend{
 		results: map[string]execution.Result{
 			"build": {ExitCode: 0},
 			"run":   {ExitCode: 2, Stderr: "run boom"},
 		},
 	}
-	r := newPreflightRunner(t, backend, "net10.0")
-	err := r.verifyToolchain(context.Background())
+	r := newPreflightRunner(t, backend, resolved, adapter)
+	_, err := r.verifyToolchain(context.Background())
 	if err == nil {
 		t.Fatal("verifyToolchain() error = nil, want run failure")
 	}
-	for _, want := range []string{"net10.0", "test", "run", "run boom", "--target-framework"} {
+	for _, want := range []string{"C# on .NET", "net10.0", "run", "run boom", "--stack"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error missing %q: %v", want, err)
 		}
@@ -141,18 +163,19 @@ func TestVerifyToolchainRunFailure(t *testing.T) {
 }
 
 func TestVerifyToolchainWrongOutput(t *testing.T) {
+	resolved, adapter := resolveCSharp(t, "csharp-dotnet@net10.0")
 	backend := &scriptedBackend{
 		results: map[string]execution.Result{
 			"build": {ExitCode: 0},
 			"run":   {ExitCode: 0, Stdout: strings.Repeat("é", 400) + "\xffwrong\n"},
 		},
 	}
-	r := newPreflightRunner(t, backend, "net10.0")
-	err := r.verifyToolchain(context.Background())
+	r := newPreflightRunner(t, backend, resolved, adapter)
+	_, err := r.verifyToolchain(context.Background())
 	if err == nil {
 		t.Fatal("verifyToolchain() error = nil, want output mismatch")
 	}
-	for _, want := range []string{"net10.0", "test", "output", "wrong", "--target-framework"} {
+	for _, want := range []string{"C# on .NET", "net10.0", "output", "wrong", "--stack"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error missing %q: %v", want, err)
 		}
@@ -166,21 +189,22 @@ func TestVerifyToolchainWrongOutput(t *testing.T) {
 }
 
 func TestVerifyToolchainTimeout(t *testing.T) {
+	resolved, adapter := resolveCSharp(t, "csharp-dotnet@net10.0")
 	backend := &scriptedBackend{
 		results: map[string]execution.Result{
 			"build": {ExitCode: -1, TimedOut: true, Stderr: "build timed out output"},
-			"run":   {ExitCode: 0, Stdout: "codeprobe-toolchain-ok\n"},
+			"run":   {ExitCode: 0, Stdout: "codeprobe-toolchain-ok\n10.0.0\n"},
 		},
 	}
-	r := newPreflightRunner(t, backend, "net10.0")
-	err := r.verifyToolchain(context.Background())
+	r := newPreflightRunner(t, backend, resolved, adapter)
+	_, err := r.verifyToolchain(context.Background())
 	if err == nil {
 		t.Fatal("verifyToolchain() error = nil, want timeout")
 	}
 	if len(backend.calls) != 1 {
 		t.Fatalf("backend calls = %d, want only build", len(backend.calls))
 	}
-	for _, want := range []string{"net10.0", "test", "build", "timed out", "build timed out output"} {
+	for _, want := range []string{"C# on .NET", "net10.0", "build", "timed out", "build timed out output"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error missing %q: %v", want, err)
 		}
@@ -191,16 +215,17 @@ func TestVerifyToolchainTimeout(t *testing.T) {
 }
 
 func TestVerifyToolchainCancelledContext(t *testing.T) {
+	resolved, adapter := resolveCSharp(t, "csharp-dotnet@net10.0")
 	backend := &scriptedBackend{
 		results: map[string]execution.Result{
 			"build": {ExitCode: 0},
-			"run":   {ExitCode: 0, Stdout: "codeprobe-toolchain-ok\n"},
+			"run":   {ExitCode: 0, Stdout: "codeprobe-toolchain-ok\n10.0.0\n"},
 		},
 	}
-	r := newPreflightRunner(t, backend, "net10.0")
+	r := newPreflightRunner(t, backend, resolved, adapter)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := r.verifyToolchain(ctx)
+	_, err := r.verifyToolchain(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("verifyToolchain() error = %v, want context.Canceled", err)
 	}

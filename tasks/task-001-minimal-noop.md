@@ -28,13 +28,9 @@ Create the smallest possible command-line application that does nothing. When ex
 
 ```json
 {
-  "build": {
-    "command": "dotnet build App.csproj -c Release --nologo"
-  },
   "runs": [
     {
       "name": "noop",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "checks": [
         {"name": "exit-code-zero", "type": "exit_code", "exit_code": 0},

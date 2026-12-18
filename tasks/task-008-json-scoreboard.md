@@ -35,13 +35,9 @@ If the input is empty, print nothing and exit with code 0. If the input is malfo
 
 ```json
 {
-  "build": {
-    "command": "dotnet build App.csproj -c Release --nologo"
-  },
   "runs": [
     {
       "name": "ordered",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "stdin": "[{\"name\":\"alpha\",\"score\":10},{\"name\":\"beta\",\"score\":30},{\"name\":\"gamma\",\"score\":20}]",
       "checks": [
@@ -51,7 +47,6 @@ If the input is empty, print nothing and exit with code 0. If the input is malfo
     },
     {
       "name": "ties-and-duplicates",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "stdin": "[{\"name\":\"b\",\"score\":5},{\"name\":\"a\",\"score\":5},{\"name\":\"c\",\"score\":7},{\"name\":\"a\",\"score\":5}]",
       "checks": [
@@ -61,7 +56,6 @@ If the input is empty, print nothing and exit with code 0. If the input is malfo
     },
     {
       "name": "empty",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "stdin": "",
       "checks": [
@@ -71,7 +65,6 @@ If the input is empty, print nothing and exit with code 0. If the input is malfo
     },
     {
       "name": "malformed",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "stdin": "[{\"name\":\"alpha\"}]",
       "checks": [

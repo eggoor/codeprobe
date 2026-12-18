@@ -26,13 +26,9 @@ Create a command-line application that prints exactly `Hello, World!` followed b
 
 ```json
 {
-  "build": {
-    "command": "dotnet build App.csproj -c Release --nologo"
-  },
   "runs": [
     {
       "name": "hello",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "checks": [
         {"name": "exit-code-zero", "type": "exit_code", "exit_code": 0},

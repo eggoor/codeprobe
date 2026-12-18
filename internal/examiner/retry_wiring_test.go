@@ -17,6 +17,8 @@ import (
 	"github.com/eggoor/codeprobe/internal/model"
 	"github.com/eggoor/codeprobe/internal/results"
 	"github.com/eggoor/codeprobe/internal/scoring"
+	"github.com/eggoor/codeprobe/internal/stack"
+	"github.com/eggoor/codeprobe/internal/stack/csharp"
 	"github.com/eggoor/codeprobe/internal/task"
 )
 
@@ -93,9 +95,6 @@ func zeroRetryDelays(t *testing.T) {
 
 func newRetryRunner(t *testing.T, provider inference.Provider, opts Options) *runner {
 	t.Helper()
-	if opts.MaxTokens == 0 {
-		opts.MaxTokens = 256
-	}
 	if opts.RequestTimeout == 0 {
 		opts.RequestTimeout = time.Minute
 	}
@@ -103,6 +102,19 @@ func newRetryRunner(t *testing.T, provider inference.Provider, opts Options) *ru
 		opts.TargetFramework = "net10.0"
 	}
 	runDir, err := results.Create(t.TempDir(), "test-model", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := stack.NewRegistry()
+	adapter := csharp.New()
+	if err := registry.Register(adapter); err != nil {
+		t.Fatal(err)
+	}
+	resolver, err := stack.NewResolver(registry, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := resolver.Resolve(context.Background(), stack.ResolveOptions{Selector: "csharp-dotnet@net10.0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +127,9 @@ func newRetryRunner(t *testing.T, provider inference.Provider, opts Options) *ru
 		}},
 		selectedModel: model.Model{ModelID: "fake"},
 		runDir:        runDir,
+		resolved:      resolved,
+		adapter:       adapter,
+		record:        results.RunRecord{Settings: results.Settings{TargetFramework: "net10.0", Stack: &results.StackRecord{ID: string(resolved.Spec.ID), DisplayName: resolved.Spec.DisplayName, Version: "net10.0"}}},
 	}
 }
 
@@ -124,6 +139,7 @@ func retryTask(id string) task.Task {
 		ID:             id,
 		Title:          "Retry",
 		Difficulty:     task.DifficultyEasy,
+		StackID:        "csharp-dotnet",
 		Prompt:         "do it",
 		TimeoutSeconds: 30,
 		BuildCommand:   "build",

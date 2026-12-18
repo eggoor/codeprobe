@@ -1,0 +1,19 @@
+# Qwen3.8 Flash Next Coder (IQ1_M quantization) on the local Strata server.
+# The server address and context size are set in the OpenCode provider "strata".
+# Slow. Best for reviews and small, precisely described fixes; give it one file
+# and one job at a time, and expect up to an hour. Not for new Go code.
+- id: strata-local
+  family: alibaba
+  loads_agents_md: true
+  strength: 2
+  cost: free
+  disabled_till:
+  models: [strata/qwen3.8-flash-next-coder-iq1_m]
+  usage: opencode-db
+  usage_db: ~/.local/share/opencode/opencode.db
+  command: opencode run --standalone --auto -m {model} "$(cat {prompt_file})"
+  server_command: opencode run --server {server_url} --auto --title {title} -m {model} "$(cat {prompt_file})"
+  login: no credentials; start the Strata server configured in the OpenCode provider "strata"
+  limit_patterns: ['prompt is too long', 'context length exceeded']
+  login_patterns: ['connection refused', 'ECONNREFUSED', 'EHOSTUNREACH']
+  max_prompt_tokens: 40960 # context 49152 minus 8192 output

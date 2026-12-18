@@ -63,6 +63,47 @@ func (d *dockerBackend) Details() map[string]string {
 	}
 }
 
+func (d *dockerBackend) runArgs(name, workspace string, limits Limits, spec CommandSpec) []string {
+	memory := fmt.Sprintf("%dm", limits.MemoryBytes/(1<<20))
+	if limits.MemoryBytes < 1<<20 {
+		memory = "64m"
+	}
+	tmpfsSize := "1g"
+	if limits.MemoryBytes < 1<<30 {
+		tmpfsSize = fmt.Sprintf("%dm", maxInt64(limits.MemoryBytes/(1<<20), 64))
+	}
+
+	args := []string{
+		"run", "--rm", "--name", name,
+		"--network", "none",
+		"--memory", memory,
+		"--memory-swap", memory,
+		"--cpus", fmt.Sprintf("%.2f", limits.CPUCores),
+		"--pids-limit", fmt.Sprintf("%d", limits.PIDs),
+		"--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges",
+		"--read-only",
+		"--tmpfs", "/tmp:rw,noexec,nosuid,size=" + tmpfsSize,
+		"--mount", "type=bind,src=" + workspace + ",dst=/work",
+		"--workdir", "/work",
+		"--env", "HOME=/tmp/home",
+		"--env", "DOTNET_CLI_HOME=/tmp/home",
+		"--env", "NUGET_PACKAGES=/tmp/nuget",
+		"--env", "TMPDIR=/tmp",
+	}
+	if user := dockerUser(); user != "" {
+		args = append(args, "--user", user)
+	}
+	for _, entry := range dotnetIsolationEnv {
+		args = append(args, "--env", entry)
+	}
+	for _, entry := range spec.Env {
+		args = append(args, "--env", entry)
+	}
+	args = append(args, d.config.Image, "/bin/sh", "-c", spec.Command)
+	return args
+}
+
 func (d *dockerBackend) Execute(ctx context.Context, spec CommandSpec) (Result, error) {
 	if strings.TrimSpace(spec.Command) == "" {
 		return Result{}, fmt.Errorf("command is empty")
@@ -87,40 +128,7 @@ func (d *dockerBackend) Execute(ctx context.Context, spec CommandSpec) (Result, 
 
 	limits := resolvedLimits(spec.Limits, d.config.Limits)
 	name := "codeprobe-" + randomID()
-	memory := fmt.Sprintf("%dm", limits.MemoryBytes/(1<<20))
-	if limits.MemoryBytes < 1<<20 {
-		memory = "64m"
-	}
-	tmpfsSize := "1g"
-	if limits.MemoryBytes < 1<<30 {
-		tmpfsSize = fmt.Sprintf("%dm", maxInt64(limits.MemoryBytes/(1<<20), 64))
-	}
-
-	args := []string{
-		"run", "--rm", "--name", name,
-		"--network", "none",
-		"--memory", memory,
-		"--memory-swap", memory,
-		"--cpus", fmt.Sprintf("%.2f", limits.CPUCores),
-		"--pids-limit", fmt.Sprintf("%d", limits.PIDs),
-		"--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges",
-		"--read-only",
-		"--tmpfs", "/tmp:rw,noexec,nosuid,size=" + tmpfsSize,
-		"--mount", "type=bind,src=" + absolute + ",dst=/work",
-		"--workdir", "/work",
-		"--env", "HOME=/tmp/home",
-		"--env", "DOTNET_CLI_HOME=/tmp/home",
-		"--env", "NUGET_PACKAGES=/tmp/nuget",
-		"--env", "TMPDIR=/tmp",
-	}
-	if user := dockerUser(); user != "" {
-		args = append(args, "--user", user)
-	}
-	for _, entry := range spec.Env {
-		args = append(args, "--env", entry)
-	}
-	args = append(args, d.config.Image, "/bin/sh", "-c", spec.Command)
+	args := d.runArgs(name, absolute, limits, spec)
 
 	result := runCommand(ctx, d.Name(), d.config.DockerBinary, args, spec, limits)
 	if result.TimedOut || ctx.Err() != nil {

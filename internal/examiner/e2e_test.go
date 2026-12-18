@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -138,30 +139,64 @@ func TestEndToEndRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	taskDefinition, err := os.ReadFile(filepath.Join("..", "..", "tasks", "task-002-hello-world.md"))
-	if err != nil {
-		t.Fatalf("read task definition: %v", err)
-	}
-	write("tasks/task-002-hello-world.md", string(taskDefinition))
+	taskDefinition := "---\n" +
+		"id: task-002-hello-world\n" +
+		"title: Hello world\n" +
+		"difficulty: easy\n" +
+		"language: any\n" +
+		"timeout_seconds: 120\n" +
+		"---\n" +
+		"## Prompt\n\n" +
+		"Create a command-line application that prints exactly `Hello, World!` followed by a newline.\n\n" +
+		"## Requirements\n\n" +
+		"- Provide a complete, self-contained submission that can be built and executed.\n" +
+		"- Print the exact text `Hello, World!` followed by a newline.\n" +
+		"- Terminate with exit code 0.\n" +
+		"- Do not depend on third-party packages or external services.\n\n" +
+		"## Acceptance Criteria\n\n" +
+		"- The submission builds successfully.\n" +
+		"- Standard output is exactly `Hello, World!` followed by a newline.\n" +
+		"- The application exits with code 0.\n\n" +
+		"## Execution\n\n" +
+		"```json\n" +
+		"{\n" +
+		"  \"runs\": [\n" +
+		"    {\n" +
+		"      \"name\": \"hello\",\n" +
+		"      \"timeout_seconds\": 30,\n" +
+		"      \"checks\": [\n" +
+		"        {\"name\": \"exit-code-zero\", \"type\": \"exit_code\", \"exit_code\": 0},\n" +
+		"        {\"name\": \"stdout-greeting\", \"type\": \"stdout_exact\", \"value\": \"Hello, World!\\n\"}\n" +
+		"      ]\n" +
+		"    }\n" +
+		"  ],\n" +
+		"  \"source_policy\": {\n" +
+		"    \"max_files\": 16,\n" +
+		"    \"max_bytes\": 262144,\n" +
+		"    \"forbid_package_references\": true\n" +
+		"  }\n" +
+		"}\n" +
+		"```\n"
+	write("tasks/task-002-hello-world.md", taskDefinition)
 	write("models/fake-model/model.json", fmt.Sprintf(
 		`{"name":"fake-model","provider":"openai-compatible","model_id":"fake-model","base_url":%q}`,
 		server.URL+"/v1",
 	))
 
 	report, err := Run(context.Background(), Options{
-		Root:            root,
-		ModelName:       "fake-model",
-		TaskIDs:         []string{"task-002-hello-world"},
-		Attempts:        1,
-		MaxTokens:       2048,
-		Streaming:       true,
-		StreamingSet:    true,
-		TargetFramework: "net11.0",
-		BackendName:     "sandbox-exec",
-		Warmup:          true,
-		ResultsRoot:     filepath.Join(root, "results"),
-		Harness:         "codeprobe-test",
-		HarnessVersion:  "0.0.0",
+		Root:           root,
+		ModelName:      "fake-model",
+		TaskIDs:        []string{"task-002-hello-world"},
+		Attempts:       1,
+		MaxTokens:      2048,
+		Streaming:      true,
+		StreamingSet:   true,
+		Stack:          "csharp-dotnet@net11.0",
+		BackendName:    "sandbox-exec",
+		Warmup:         true,
+		ResultsRoot:    filepath.Join(root, "results"),
+		Harness:        "codeprobe-test",
+		HarnessVersion: "0.0.0",
 	})
 	if err != nil {
 		t.Fatalf("Run() error = %v (run dir %s)", err, report.RunDir)
@@ -170,7 +205,10 @@ func TestEndToEndRun(t *testing.T) {
 		t.Fatal("run produced no scores")
 	}
 	if report.Record.Scores.PassAt1 != 1 {
-		t.Errorf("pass@1 = %v, want 1", report.Record.Scores.PassAt1)
+		buildLog, _ := os.ReadFile(filepath.Join(report.RunDir, "tasks", "task-002-hello-world", "build.log"))
+		testLog, _ := os.ReadFile(filepath.Join(report.RunDir, "tasks", "task-002-hello-world", "test.log"))
+		notes, _ := os.ReadFile(filepath.Join(report.RunDir, "tasks", "task-002-hello-world", "notes.md"))
+		t.Fatalf("pass@1 = %v, want 1\nbuild:\n%s\ntest:\n%s\nnotes:\n%s", report.Record.Scores.PassAt1, buildLog, testLog, notes)
 	}
 	if report.Record.Scores.TestScore != 100 {
 		buildLog, _ := os.ReadFile(filepath.Join(report.RunDir, "tasks", "task-002-hello-world", "build.log"))
@@ -208,5 +246,114 @@ func TestEndToEndRun(t *testing.T) {
 	}
 	if !strings.Contains(string(summary), "fake-model") {
 		t.Error("summary does not name the model")
+	}
+}
+
+const fakePythonSubmission = "```python file=main.py\nprint(\"Hello, World!\")\n```\n"
+
+func fakePythonInferenceServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"object": "list",
+			"data": []map[string]any{{
+				"id":       "fake-model",
+				"object":   "model",
+				"owned_by": "codeprobe-test",
+			}},
+		})
+	})
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":    "chatcmpl-1",
+			"model": "fake-model",
+			"choices": []map[string]any{{
+				"index":         0,
+				"message":       map[string]any{"role": "assistant", "content": fakePythonSubmission},
+				"finish_reason": "stop",
+			}},
+			"usage": map[string]any{
+				"prompt_tokens": 120, "completion_tokens": 20, "total_tokens": 140,
+			},
+		})
+	})
+	return httptest.NewServer(mux)
+}
+
+func TestEndToEndPythonRun(t *testing.T) {
+	if os.Getenv("CODPROBE_E2E_TEST") == "" {
+		t.Skip("set CODPROBE_E2E_TEST=1 to run the end-to-end sandbox benchmark")
+	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not found")
+	}
+	server := fakePythonInferenceServer(t)
+	defer server.Close()
+
+	root := t.TempDir()
+	write := func(relative, content string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(relative))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("AGENTS.md", "test workspace")
+	write("go.mod", "module test")
+	for _, name := range []string{"cmd/codeprobe", "internal", "results"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	taskDefinition, err := os.ReadFile(filepath.Join("..", "..", "tasks", "task-002-hello-world.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("tasks/task-002-hello-world.md", string(taskDefinition))
+	write("models/fake-model/model.json", fmt.Sprintf(
+		`{"name":"fake-model","provider":"openai-compatible","model_id":"fake-model","base_url":%q}`,
+		server.URL+"/v1",
+	))
+
+	report, err := Run(context.Background(), Options{
+		Root:           root,
+		ModelName:      "fake-model",
+		TaskIDs:        []string{"task-002-hello-world"},
+		Attempts:       1,
+		MaxTokens:      2048,
+		Streaming:      false,
+		StreamingSet:   true,
+		Stack:          "python",
+		BackendName:    "sandbox-exec",
+		Warmup:         false,
+		ResultsRoot:    filepath.Join(root, "results"),
+		Harness:        "codeprobe-test",
+		HarnessVersion: "0.0.0",
+	})
+	if err != nil {
+		t.Fatalf("Run() error = %v (run dir %s)", err, report.RunDir)
+	}
+	if report.Record == nil || report.Record.Scores == nil {
+		t.Fatal("run produced no scores")
+	}
+	if report.Record.Scores.PassAt1 != 1 {
+		buildLog, _ := os.ReadFile(filepath.Join(report.RunDir, "tasks", "task-002-hello-world", "build.log"))
+		testLog, _ := os.ReadFile(filepath.Join(report.RunDir, "tasks", "task-002-hello-world", "test.log"))
+		notes, _ := os.ReadFile(filepath.Join(report.RunDir, "tasks", "task-002-hello-world", "notes.md"))
+		t.Fatalf("pass@1 = %v, want 1\nbuild:\n%s\ntest:\n%s\nnotes:\n%s", report.Record.Scores.PassAt1, buildLog, testLog, notes)
+	}
+	if report.Record.Settings.Stack == nil || report.Record.Settings.Stack.ID != "python-cpython" {
+		t.Fatalf("stack = %+v, want python-cpython", report.Record.Settings.Stack)
+	}
+	validation := results.ValidateRun(report.RunDir)
+	if !validation.Valid {
+		t.Fatalf("ValidateRun() errors: %v", validation.Errors)
 	}
 }

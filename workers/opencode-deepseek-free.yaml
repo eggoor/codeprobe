@@ -15,4 +15,4 @@
   login: opencode auth login
   limit_patterns: ['rate limit', '\b429\b', 'quota', 'usage limit reached', 'prompt is too long', 'context length exceeded']
   login_patterns: ['auth login', 'unauthorized']
-  max_prompt_tokens: 65536
+  max_prompt_tokens: 131072

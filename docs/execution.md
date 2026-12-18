@@ -30,12 +30,24 @@ For every task attempt:
 4. A disposable execution tree is created outside the run directory and the
    submitted files are copied into it.
 5. The build command and each run command execute in that tree through the
-   selected backend.
+   selected backend. The selected stack adapter supplies these commands; the
+   task supplies only program arguments (`args`).
 6. Deterministic checks inspect exit codes, normalized output, and files in the
    execution tree.
 7. The execution tree is removed. `code/` remains the pristine submission.
 
 The temporary tree also keeps the submitted `code/` directory pristine.
+
+## Stack commands
+
+The stack adapter supplies the trusted build and run commands. Neutral tasks
+provide only `args`; raw `build`/`command` in a task definition is allowed only
+with an explicit `stack_id`.
+
+| Stack | Build command | Run command |
+|---|---|---|
+| `python` (`python@3.12`) | `python3 -S -B -c <shell-quoted script that compile()s every .py file>` | `python3 -S -B main.py` (+ shell-quoted `args`) |
+| `csharp-dotnet` (`csharp-dotnet@net10.0`) | `dotnet build App.csproj -c Release --nologo` | `dotnet run --project App.csproj -c Release --no-build` (+ `--` and shell-quoted `args` when present) |
 
 ## Shared limits
 
@@ -50,6 +62,11 @@ The runner uses a minimal environment (`PATH`, `LANG=C`, `LC_ALL=C`, `TZ=UTC`,
 `TERM=dumb`, `NO_COLOR=1`, .NET telemetry opt-outs) and a bounded process wait
 after kill. Peak memory is recorded from process resource usage when the
 platform exposes it.
+
+For .NET builds the runner also sets `DOTNET_CLI_USE_MSBUILD_SERVER=0`,
+`MSBUILDDISABLENODEREUSE=1`, and `UseSharedCompilation=false` so that no build
+server or shared compiler process outlives a submission's build or influences
+another, and builds do not wait for a server the sandbox blocks.
 
 ## Docker backend
 

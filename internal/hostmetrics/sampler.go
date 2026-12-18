@@ -39,6 +39,7 @@ type Sample struct {
 	CPUPct       *float64
 	RAMUsedBytes *int64
 	GPU          *GPUSample
+	GPUReason    string
 }
 
 // Reader produces host samples.
@@ -230,6 +231,7 @@ func summarize(records []sampleRecord, attempts, failures int, lastErr error) Su
 	var gpuSum float64
 	var gpuCount int
 	gpuSeen := false
+	gpuReason := "nvidia-smi is not available"
 	var powerSamples []powerSample
 
 	for _, record := range records {
@@ -240,6 +242,9 @@ func summarize(records []sampleRecord, attempts, failures int, lastErr error) Su
 		}
 		if sample.RAMUsedBytes != nil {
 			result.PeakRAMBytes = maxInt64(result.PeakRAMBytes, *sample.RAMUsedBytes)
+		}
+		if sample.GPUReason != "" {
+			gpuReason = sample.GPUReason
 		}
 		if sample.GPU == nil {
 			continue
@@ -276,11 +281,12 @@ func summarize(records []sampleRecord, attempts, failures int, lastErr error) Su
 
 	if result.PeakRAMBytes == nil {
 		result.Notes[notePeakRAM] = "RAM usage was not reported"
+	} else if runtime.GOOS == "darwin" {
+		result.Notes[notePeakRAM] = "value includes file cache"
 	}
 	if result.AvgCPUPct == nil {
 		result.Notes[noteAvgCPU] = "CPU usage was not reported"
 	}
-	gpuReason := "nvidia-smi is not available"
 	if gpuSeen {
 		gpuReason = "GPU metrics were not reported by nvidia-smi"
 	}
@@ -384,7 +390,8 @@ func (r *hostReader) readLinux(ctx context.Context) (Sample, error) {
 		return Sample{}, fmt.Errorf("parse /proc/meminfo: MemTotal or MemAvailable missing")
 	}
 
-	sample := Sample{RAMUsedBytes: &used, GPU: r.readGPU(ctx)}
+	gpu, gpuReason := r.readGPU(ctx)
+	sample := Sample{RAMUsedBytes: &used, GPU: gpu, GPUReason: gpuReason}
 	r.mu.Lock()
 	previous := r.prevCPU
 	r.prevCPU = &current
@@ -403,10 +410,12 @@ func (r *hostReader) readDarwin(ctx context.Context) (Sample, error) {
 		return Sample{}, fmt.Errorf("run top: %w", err)
 	}
 	text := string(output)
+	gpu, gpuReason := r.readGPU(ctx)
 	sample := Sample{
 		CPUPct:       parseTopCPU(text),
 		RAMUsedBytes: parseTopPhysMem(text),
-		GPU:          r.readGPU(ctx),
+		GPU:          gpu,
+		GPUReason:    gpuReason,
 	}
 	if sample.CPUPct == nil && sample.RAMUsedBytes == nil {
 		return Sample{}, fmt.Errorf("parse top output: no CPU usage or PhysMem line")
@@ -414,15 +423,21 @@ func (r *hostReader) readDarwin(ctx context.Context) (Sample, error) {
 	return sample, nil
 }
 
-func (r *hostReader) readGPU(ctx context.Context) *GPUSample {
+func (r *hostReader) readGPU(ctx context.Context) (*GPUSample, string) {
 	if r.nvidiaSMIPath == "" {
-		return nil
+		return nil, "nvidia-smi is not available"
 	}
-	output, err := exec.CommandContext(ctx, r.nvidiaSMIPath,
+	gpuCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(gpuCtx, r.nvidiaSMIPath,
 		"--query-gpu=utilization.gpu,memory.used,power.draw,temperature.gpu",
 		"--format=csv,noheader,nounits").Output()
 	if err != nil {
-		return nil
+		return nil, fmt.Sprintf("nvidia-smi failed: %v", err)
 	}
-	return parseNvidiaSMI(string(output))
+	sample := parseNvidiaSMI(string(output))
+	if sample == nil {
+		return nil, "nvidia-smi returned no usable GPU metrics"
+	}
+	return sample, ""
 }

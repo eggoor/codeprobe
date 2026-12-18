@@ -170,8 +170,8 @@ func TestParseMarkdownLegacyTaskDefaultsToAutoStack(t *testing.T) {
 	if spec.StackRequirements != nil {
 		t.Errorf("StackRequirements = %+v, want nil", spec.StackRequirements)
 	}
-	if spec.BuildCommand == "" || len(spec.Runs) != 1 || len(spec.AcceptanceCriteria) == 0 {
-		t.Errorf("legacy execution fields were not preserved: %+v", spec)
+	if spec.BuildCommand != "" || len(spec.Runs) != 1 || len(spec.AcceptanceCriteria) == 0 {
+		t.Errorf("execution fields were not preserved: %+v", spec)
 	}
 }
 
@@ -286,11 +286,9 @@ Write a program that exits with code 0.
 
 ` + "```json" + `
 {
-  "build": {"command": "dotnet build App.csproj -c Release"},
   "runs": [
     {
       "name": "run",
-      "command": "dotnet run --project App.csproj --no-build",
       "checks": [
         {"name": "exit", "type": "exit_code", "exit_code": 0}
       ]

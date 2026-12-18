@@ -30,16 +30,18 @@ func Aggregate(requests []RequestMetrics, benchmarkWall time.Duration, taskWalls
 	}
 
 	var (
-		ttftValues        []float64
-		interTokenValues  []float64
-		requestWallValues []float64
-		promptRates       []float64
-		generationRates   []float64
-		endToEndRates     []float64
-		prefillSeconds    float64
-		decodeSeconds     float64
-		sawServerTokens   bool
-		sawEstimated      bool
+		ttftValues           []float64
+		interTokenValues     []float64
+		requestWallValues    []float64
+		promptRates          []float64
+		generationRates      []float64
+		endToEndRates        []float64
+		prefillSeconds       float64
+		decodeSeconds        float64
+		promptTokensForRate  int
+		completionTokensRate int
+		sawServerTokens      bool
+		sawEstimated         bool
 	)
 
 	for index, request := range requests {
@@ -49,12 +51,6 @@ func Aggregate(requests []RequestMetrics, benchmarkWall time.Duration, taskWalls
 		requestWallValues = append(requestWallValues, request.RequestWallMS)
 		if request.TTFTMS != nil {
 			ttftValues = append(ttftValues, *request.TTFTMS)
-		}
-		if request.PrefillMS != nil {
-			prefillSeconds += *request.PrefillMS / 1000
-		}
-		if request.DecodeMS != nil {
-			decodeSeconds += *request.DecodeMS / 1000
 		}
 		interTokenValues = append(interTokenValues, request.InterTokenLatencyMS...)
 
@@ -93,13 +89,23 @@ func Aggregate(requests []RequestMetrics, benchmarkWall time.Duration, taskWalls
 				float64(request.TotalTokens)/(request.RequestWallMS/1000),
 			)
 		}
-		if request.PrefillMS != nil && *request.PrefillMS > 0 {
-			promptRates = append(promptRates, float64(request.PromptTokens)/(*request.PrefillMS/1000))
+		promptTokens := request.PromptTokens - request.CachedPromptTokens
+		if promptTokens < 0 {
+			promptTokens = 0
+		}
+		if request.PrefillMS != nil && *request.PrefillMS > 0 && promptTokens > 0 {
+			seconds := *request.PrefillMS / 1000
+			prefillSeconds += seconds
+			promptTokensForRate += promptTokens
+			promptRates = append(promptRates, float64(promptTokens)/seconds)
 		}
 		if request.DecodeMS != nil && *request.DecodeMS > 0 {
+			seconds := *request.DecodeMS / 1000
+			decodeSeconds += seconds
+			completionTokensRate += request.CompletionTokens
 			generationRates = append(
 				generationRates,
-				float64(request.CompletionTokens)/(*request.DecodeMS/1000),
+				float64(request.CompletionTokens)/seconds,
 			)
 		}
 	}
@@ -127,10 +133,10 @@ func Aggregate(requests []RequestMetrics, benchmarkWall time.Duration, taskWalls
 	}
 
 	if prefillSeconds > 0 {
-		snapshot.Throughput.PromptTokensPerS = float64(snapshot.Tokens.PromptTokens) / prefillSeconds
+		snapshot.Throughput.PromptTokensPerS = float64(promptTokensForRate) / prefillSeconds
 	}
 	if decodeSeconds > 0 {
-		snapshot.Throughput.GenerationTokensPerS = float64(snapshot.Tokens.CompletionTokens) / decodeSeconds
+		snapshot.Throughput.GenerationTokensPerS = float64(completionTokensRate) / decodeSeconds
 	}
 	if benchmarkWall > 0 {
 		snapshot.Throughput.EndToEndTokensPerS = float64(snapshot.Tokens.TotalTokens) / benchmarkWall.Seconds()

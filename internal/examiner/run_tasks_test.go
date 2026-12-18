@@ -11,6 +11,8 @@ import (
 	"github.com/eggoor/codeprobe/internal/model"
 	"github.com/eggoor/codeprobe/internal/results"
 	"github.com/eggoor/codeprobe/internal/scoring"
+	"github.com/eggoor/codeprobe/internal/stack"
+	"github.com/eggoor/codeprobe/internal/stack/csharp"
 	"github.com/eggoor/codeprobe/internal/task"
 )
 
@@ -60,11 +62,19 @@ func (b *scriptedBackend) Execute(_ context.Context, spec execution.CommandSpec)
 }
 
 func testAttemptRunner(provider inference.Provider, backend execution.Backend) *runner {
+	registry := stack.NewRegistry()
+	adapter := csharp.New()
+	_ = registry.Register(adapter)
+	resolver, _ := stack.NewResolver(registry, nil)
+	resolved, _ := resolver.Resolve(context.Background(), stack.ResolveOptions{Selector: "csharp-dotnet@net10.0"})
 	return &runner{
 		opts:          Options{MaxTokens: 256, RequestTimeout: time.Minute},
 		provider:      provider,
 		backend:       backend,
 		selectedModel: model.Model{ModelID: "fake"},
+		resolved:      resolved,
+		adapter:       adapter,
+		record:        results.RunRecord{Settings: results.Settings{TargetFramework: "net10.0", Stack: &results.StackRecord{ID: string(resolved.Spec.ID), DisplayName: resolved.Spec.DisplayName, Version: "net10.0"}}},
 	}
 }
 
@@ -186,23 +196,39 @@ func TestExecuteTaskTimingUsesPrimaryAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	registry := stack.NewRegistry()
+	adapter := csharp.New()
+	if err := registry.Register(adapter); err != nil {
+		t.Fatal(err)
+	}
+	resolver, err := stack.NewResolver(registry, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := resolver.Resolve(context.Background(), stack.ResolveOptions{Selector: "csharp-dotnet@net10.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := &runner{
 		opts: Options{
-			Attempts:        2,
-			MaxTokens:       256,
-			RequestTimeout:  time.Minute,
-			TargetFramework: "net10.0",
+			Attempts:       2,
+			MaxTokens:      256,
+			RequestTimeout: time.Minute,
 		},
 		provider:      staticProvider{text: submission},
 		backend:       backend,
 		selectedModel: model.Model{ModelID: "fake"},
 		runDir:        runDir,
+		resolved:      resolved,
+		adapter:       adapter,
+		record:        results.RunRecord{Settings: results.Settings{TargetFramework: "net10.0", Stack: &results.StackRecord{ID: string(resolved.Spec.ID), DisplayName: resolved.Spec.DisplayName, Version: "net10.0"}}},
 	}
 	zero := 0
 	spec := task.Task{
 		ID:             "task-timing",
 		Title:          "Timing",
 		Difficulty:     task.DifficultyEasy,
+		StackID:        "csharp-dotnet",
 		Prompt:         "do it",
 		TimeoutSeconds: 30,
 		BuildCommand:   "build",

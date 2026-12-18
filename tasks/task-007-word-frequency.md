@@ -38,13 +38,9 @@ Do not read from files or the network.
 
 ```json
 {
-  "build": {
-    "command": "dotnet build App.csproj -c Release --nologo"
-  },
   "runs": [
     {
       "name": "frequency",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "stdin": "the quick brown fox jumps over the lazy dog. The fox!",
       "checks": [
@@ -54,7 +50,6 @@ Do not read from files or the network.
     },
     {
       "name": "empty",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "stdin": ".,;:!?---",
       "checks": [

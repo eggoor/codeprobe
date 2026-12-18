@@ -56,7 +56,7 @@ instead of being ignored.
     "temperature": 0.2,
     "top_p": 0.95,
     "top_k": 40,
-    "max_tokens": 4096,
+    "max_tokens": 16384,
     "seed": 42,
     "stop": ["</s>"]
   }

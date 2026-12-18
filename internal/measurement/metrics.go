@@ -152,6 +152,7 @@ type RequestMetrics struct {
 	TotalTokens         int       `json:"total_tokens"`
 	TokenSource         string    `json:"token_source"`
 	Streaming           bool      `json:"streaming"`
+	ServerTimings       bool      `json:"server_timings,omitempty"`
 	FinishReason        string    `json:"finish_reason,omitempty"`
 	Success             bool      `json:"success"`
 	TimedOut            bool      `json:"timed_out"`

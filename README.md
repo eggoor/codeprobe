@@ -144,17 +144,24 @@ Important `run` flags:
 | `--tasks` | all | Comma-separated task IDs. |
 | `--attempts` | `1` | Generation attempts per task. The first attempt is authoritative; pass@K uses any successful attempt. |
 | `--seed` | `42` | Sampling seed recorded in the run. |
-| `--max-tokens` | `4096` | Maximum completion tokens per request. |
+| `--max-tokens` | `16384` | Maximum completion tokens per request. |
 | `--temperature` | `0.2` | Sampling temperature. |
 | `--top-p` | `0.95` | Nucleus sampling probability. |
 | `--top-k` | server default | top-k sampling. |
 | `--backend` | `auto` | `auto` selects Docker; `sandbox-exec` is explicit macOS compatibility. |
-| `--docker-image` | `mcr.microsoft.com/dotnet/sdk:10.0` | Build/run image. |
-| `--target-framework` | `net10.0` | Target framework written into prompts and expected in submissions. |
+| `--docker-image` | stack default | Build/run image (overrides the selected stack default). |
+| `--stack` | auto | Stack selector, for example `python` or `csharp-dotnet@net10.0`. |
+| `--project` | unset | Project directory used for stack inference. |
+| `--target-framework` | `net10.0` | Shorthand for `--stack csharp-dotnet@<tfm>`. |
 | `--streaming` | on | Disabled with `--no-stream`; TTFT is then recorded as unavailable. |
 | `--no-warmup` | off | Skip the untimed warm-up request. |
 | `--base-url` | model registry | Override the testee inference endpoint. |
 | `--examiner-base-url` | unset | Inference endpoint used by the examining agent, if known. Metadata is probed independently; when it matches the testee endpoint, shared use is recorded explicitly. `CODPROBE_EXAMINER_API_KEY` is used as its bearer token when set. |
+
+Stack selection default: explicit `--stack` / `--target-framework` > evidence
+from `--project` > C# on .NET 10. Tasks that are not available for the selected
+stack are skipped and recorded as skipped. Scores from different stacks are
+never compared.
 
 See `codeprobe run -h` for every flag.
 

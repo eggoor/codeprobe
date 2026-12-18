@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/eggoor/codeprobe/internal/model"
+	"github.com/eggoor/codeprobe/internal/stack"
+	"github.com/eggoor/codeprobe/internal/stack/builtin"
 	"github.com/eggoor/codeprobe/internal/task"
 	"github.com/eggoor/codeprobe/internal/workspace"
 )
@@ -73,6 +75,11 @@ func ValidateWorkspace(root string) (Report, error) {
 		add("error", ws.Root, "%v", err)
 	}
 
+	stackRegistry, stackErr := builtin.Registry()
+	if stackErr != nil {
+		add("error", ws.Root, "load built-in stacks: %v", stackErr)
+	}
+
 	catalog, err := task.LoadCatalog(filepath.Join(ws.Root, "tasks"))
 	if err != nil {
 		add("error", filepath.Join(ws.Root, "tasks"), "%v", err)
@@ -81,7 +88,7 @@ func ValidateWorkspace(root string) (Report, error) {
 		report.TaskCount = len(report.Tasks)
 		for _, spec := range report.Tasks {
 			report.Checks += spec.CheckCount()
-			for _, issue := range validateTask(spec) {
+			for _, issue := range validateTask(spec, stackRegistry) {
 				add(issue.Level, spec.SourcePath, "%s: %s", spec.ID, issue.Message)
 			}
 		}
@@ -126,21 +133,12 @@ func ValidateWorkspace(root string) (Report, error) {
 	return report, nil
 }
 
-func validateTask(spec task.Task) []Issue {
+func validateTask(spec task.Task, registry *stack.Registry) []Issue {
 	var issues []Issue
 	if spec.CheckCount() == 0 {
 		issues = append(issues, Issue{Level: "error", Message: "task defines no acceptance checks"})
 	}
-	if strings.TrimSpace(spec.BuildCommand) == "" {
-		issues = append(issues, Issue{Level: "error", Message: "task has no build command"})
-	}
-	for index, run := range spec.Runs {
-		if strings.TrimSpace(run.Command) == "" {
-			issues = append(issues, Issue{
-				Level:   "error",
-				Message: fmt.Sprintf("run %d has an empty command", index+1),
-			})
-		}
+	for _, run := range spec.Runs {
 		if len(run.Checks) == 0 {
 			issues = append(issues, Issue{
 				Level:   "error",
@@ -156,6 +154,42 @@ func validateTask(spec task.Task) []Issue {
 				})
 			}
 			seen[check.Name] = true
+		}
+	}
+	if registry != nil {
+		if id := strings.TrimSpace(spec.StackID); id != "" && id != task.StackAuto {
+			if _, ok := registry.Get(stack.ID(id)); ok {
+				// Valid canonical stack ID
+			} else if canonID, _ := registry.CanonicalID(id); canonID != "" {
+				// It's an alias, not a canonical ID
+				issues = append(issues, Issue{
+					Level:   "error",
+					Message: fmt.Sprintf("stack_id %q is an alias; use the canonical ID %q", id, canonID),
+				})
+			} else {
+				// Not a registered stack at all
+				issues = append(issues, Issue{Level: "error", Message: fmt.Sprintf("stack_id %q is not a registered stack", id)})
+			}
+		}
+		// Visit starter-file stacks in sorted order for stable output
+		stackIDs := make([]string, 0, len(spec.StarterFiles))
+		for stackID := range spec.StarterFiles {
+			stackIDs = append(stackIDs, stackID)
+		}
+		sort.Strings(stackIDs)
+		for _, stackID := range stackIDs {
+			if _, ok := registry.Get(stack.ID(stackID)); ok {
+				// Valid canonical stack ID
+			} else if canonID, _ := registry.CanonicalID(stackID); canonID != "" {
+				// It's an alias, not a canonical ID
+				issues = append(issues, Issue{
+					Level:   "error",
+					Message: fmt.Sprintf("starter files stack %q is an alias; use the canonical ID %q", stackID, canonID),
+				})
+			} else {
+				// Not a registered stack at all
+				issues = append(issues, Issue{Level: "error", Message: fmt.Sprintf("starter files stack %q is not a registered stack", stackID)})
+			}
 		}
 	}
 	if spec.SourcePolicy.MaxFiles > 64 {
@@ -182,7 +216,7 @@ func validateTask(spec task.Task) []Issue {
 // TaskTable renders the catalog as plain text ordered by difficulty.
 func TaskTable(tasks []task.Task) string {
 	var builder strings.Builder
-	builder.WriteString("ID\tDifficulty\tChecks\tTimeout\tTitle\n")
+	builder.WriteString("ID\tDifficulty\tStack\tChecks\tTimeout\tTitle\n")
 	sorted := append([]task.Task(nil), tasks...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		left := sorted[i].Difficulty.Rank()
@@ -193,8 +227,12 @@ func TaskTable(tasks []task.Task) string {
 		return sorted[i].ID < sorted[j].ID
 	})
 	for _, spec := range sorted {
-		builder.WriteString(fmt.Sprintf("%s\t%s\t%d\t%ds\t%s\n",
-			spec.ID, spec.Difficulty, spec.CheckCount(), spec.TimeoutSeconds, spec.Title))
+		stackLabel := strings.TrimSpace(spec.StackID)
+		if stackLabel == "" || stackLabel == task.StackAuto {
+			stackLabel = "any"
+		}
+		builder.WriteString(fmt.Sprintf("%s\t%s\t%s\t%d\t%ds\t%s\n",
+			spec.ID, spec.Difficulty, stackLabel, spec.CheckCount(), spec.TimeoutSeconds, spec.Title))
 	}
 	return builder.String()
 }

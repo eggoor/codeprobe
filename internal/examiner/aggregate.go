@@ -30,6 +30,7 @@ func (r *runner) finalize(ctx context.Context) error {
 	r.record.Tokens = snapshot.Tokens
 	r.record.Timing = snapshot.Timing
 	r.record.Throughput = snapshot.Throughput
+	r.record.Throughput.Method = throughputMethod(r.requests)
 	r.record.Reliability = snapshot.Reliability
 	r.record.Reliability.Retries += r.retries
 	r.record.Warmup = r.warmup
@@ -66,29 +67,9 @@ func (r *runner) finalize(ctx context.Context) error {
 	requestCount := len(r.requests)
 	failures := r.record.Reliability.Failures
 	retries := r.record.Reliability.Retries
-	metadata.FinishExaminerStats(
-		&r.stats,
-		now,
-		requestCount,
-		r.record.Tokens.PromptTokens,
-		r.record.Tokens.CompletionTokens,
-		r.record.Tokens.ReasoningTokens,
-		r.record.Tokens.CachedPromptTokens,
-	)
+	metadata.FinishExaminerStats(&r.stats, now, requestCount)
 	r.stats.Errors = &failures
 	r.stats.Retries = &retries
-	if r.record.Timing.TTFTMS.Count > 0 {
-		value := r.record.Timing.TTFTMS.Mean
-		r.stats.TTFTMS = &value
-	}
-	if r.record.Throughput.PromptTokensPerS > 0 {
-		value := r.record.Throughput.PromptTokensPerS
-		r.stats.PromptTokensPerS = &value
-	}
-	if r.record.Throughput.GenerationTokensPerS > 0 {
-		value := r.record.Throughput.GenerationTokensPerS
-		r.stats.GenerationTokensPerS = &value
-	}
 	if err := r.runDir.WriteText("summary.md", r.renderSummary(quality)); err != nil {
 		return err
 	}
@@ -98,6 +79,33 @@ func (r *runner) finalize(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func throughputMethod(requests []measurement.RequestMetrics) string {
+	withTiming := 0
+	withServer := 0
+	for _, request := range requests {
+		if !request.Success {
+			continue
+		}
+		if request.PrefillMS == nil && request.DecodeMS == nil {
+			continue
+		}
+		withTiming++
+		if request.ServerTimings {
+			withServer++
+		}
+	}
+	switch {
+	case withTiming == 0:
+		return "unavailable"
+	case withServer == withTiming:
+		return "server"
+	case withServer == 0:
+		return "client_estimate"
+	default:
+		return "mixed"
+	}
 }
 
 func (r *runner) derive(aggregate scoring.Aggregate, snapshot measurement.Snapshot, wall time.Duration) results.Derived {
@@ -298,13 +306,13 @@ func (r *runner) computeRunQuality() scoring.QualityReport {
 
 	versionStatus := scoring.QualityUnavailable
 	versionReason := "toolchain or server versions were not exposed"
-	if r.testeeEnvironment.DotNet.Version != nil &&
+	if r.record.Settings.Stack != nil && r.record.Settings.Stack.Toolchain != "" &&
 		r.testeeEnvironment.OS.Kernel != nil &&
 		r.serverMetadata.Software.Version != nil {
 		versionStatus = scoring.QualityPresent
 		versionReason = ""
 	}
-	add("reproducibility", "toolchain and server versions", 5, versionStatus, versionReason, "testee/environment.json, testee/server.json")
+	add("reproducibility", "toolchain and server versions", 5, versionStatus, versionReason, "run.json.settings.stack.toolchain, testee/environment.json, testee/server.json")
 
 	hashStatus := scoring.QualityMissing
 	hashReason := "model files were not hashed"

@@ -1,0 +1,21 @@
+# Recursive's Flint v1.1 on OpenRouter's free tier, through OpenCode's built-in
+# "openrouter" provider.
+# Retrieves its API key from macOS Keychain at execution time.
+# The key also gives access to paid OpenRouter models: use only the ":free"
+# model listed here. All ":free" models share one small daily request allowance
+# per account, and one job can take 20-60 requests: plan about two jobs a day.
+# A good test writer.
+- id: opencode-openrouter-recursive
+  family: recursive
+  loads_agents_md: true
+  strength: 3
+  cost: free
+  disabled_till:
+  models: ['openrouter/recursive/flint-v1.1:free']
+  usage: opencode-db
+  usage_db: ~/.local/share/opencode/opencode.db
+  command: OPENROUTER_API_KEY="$(security find-generic-password -s openrouter -a "$(id -un)" -w)" opencode run --standalone --auto -m {model} "$(cat {prompt_file})"
+  login: macOS Keychain; service openrouter; account $(id -un)
+  limit_patterns: ['rate limit', '\b429\b', 'free-models-per-day', 'quota', 'prompt is too long', 'context length exceeded']
+  login_patterns: ['No auth credentials', '\b401\b', 'unauthorized']
+  max_prompt_tokens: 768000

@@ -58,6 +58,75 @@ func (record attemptRecord) requests() []measurement.RequestMetrics {
 	return requests
 }
 
+func (r *runner) preparedStarterFiles(spec task.Task) []task.StarterFile {
+	files := spec.StarterFilesFor(string(r.resolved.Spec.ID))
+	version := ""
+	if r.resolved.Spec.Framework != nil {
+		version = r.resolved.Spec.Framework.Version
+	}
+	if version == "" {
+		return files
+	}
+	out := make([]task.StarterFile, len(files))
+	for i, file := range files {
+		file.Content = strings.ReplaceAll(file.Content, "@TARGET_FRAMEWORK@", version)
+		out[i] = file
+	}
+	return out
+}
+
+func (r *runner) promptForTask(spec task.Task) (string, error) {
+	base := spec.Prompt
+	starter := r.preparedStarterFiles(spec)
+	if len(starter) > 0 {
+		var b strings.Builder
+		b.WriteString(base)
+		b.WriteString("\n\n## Starter files\n\n")
+		b.WriteString("The project already contains these files. Return every file you change or add in full; files you do not return stay unchanged.\n")
+		for _, file := range starter {
+			fence := markdownFence(file.Content)
+			b.WriteString("\n")
+			b.WriteString(fence)
+			if file.Language != "" {
+				b.WriteString(file.Language)
+				b.WriteString(" ")
+			}
+			b.WriteString("file=")
+			b.WriteString(file.Path)
+			b.WriteString("\n")
+			b.WriteString(file.Content)
+			if !strings.HasSuffix(file.Content, "\n") {
+				b.WriteString("\n")
+			}
+			b.WriteString(fence)
+			b.WriteString("\n")
+		}
+		base = b.String()
+	}
+	return r.adapter.BuildPrompt(base, r.resolved)
+}
+
+func markdownFence(content string) string {
+	fence := "```"
+	for strings.Contains(content, fence) {
+		fence += "`"
+	}
+	return fence
+}
+
+func (r *runner) writeStarterFiles(workspace string, files []task.StarterFile) error {
+	for _, file := range files {
+		target := filepath.Join(workspace, filepath.FromSlash(file.Path))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, []byte(file.Content), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (taskRun, error) {
 	taskStarted := time.Now()
 	startedUTC := taskStarted.UTC().Format(time.RFC3339Nano)
@@ -66,7 +135,10 @@ func (r *runner) executeTask(ctx context.Context, spec task.Task, index int) (ta
 	if err != nil {
 		return taskRun{}, err
 	}
-	prompt := BuildPrompt(spec.Prompt, r.opts.TargetFramework)
+	prompt, err := r.promptForTask(spec)
+	if err != nil {
+		return taskRun{}, fmt.Errorf("build prompt for %s: %w", spec.ID, err)
+	}
 	if err := r.runDir.WriteText(path.Join("tasks", spec.ID, "prompt.md"), prompt); err != nil {
 		return taskRun{}, err
 	}
@@ -258,7 +330,17 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 		return record, err
 	}
 
-	files, extractionErr := execution.WriteFiles(workspace, response, spec.SourcePolicy)
+	policy := spec.SourcePolicy
+	if policy.ForbidPackageReferences {
+		rules, err := r.adapter.SourceRules(r.resolved)
+		if err != nil {
+			return record, fmt.Errorf("resolve source rules for %s: %w", spec.ID, err)
+		}
+		if rules.ForbidDependencies {
+			policy.ForbiddenPatterns = append(append([]string{}, policy.ForbiddenPatterns...), rules.ForbiddenPatterns...)
+		}
+	}
+	files, extractionErr := execution.WriteFiles(workspace, response, policy)
 	if extractionErr != nil {
 		record.extractionErr = extractionErr
 		record.notes = append(record.notes, "submission rejected: "+extractionErr.Error())
@@ -285,31 +367,58 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 	}
 	defer os.RemoveAll(execRoot)
 	execWorkspace := filepath.Join(execRoot, "work")
+	if err := os.MkdirAll(execWorkspace, 0o755); err != nil {
+		return record, fmt.Errorf("create execution workspace: %w", err)
+	}
+	if err := r.writeStarterFiles(execWorkspace, r.preparedStarterFiles(spec)); err != nil {
+		return record, fmt.Errorf("prepare starter files: %w", err)
+	}
 	if err := copyDirectory(workspace, execWorkspace); err != nil {
 		return record, fmt.Errorf("prepare execution workspace: %w", err)
 	}
 
-	buildTimeout := time.Duration(spec.TimeoutSeconds) * time.Second
-	if buildTimeout <= 0 {
-		buildTimeout = 5 * time.Minute
+	buildCommand := strings.TrimSpace(spec.BuildCommand)
+	if buildCommand == "" {
+		buildCommand, err = r.adapter.BuildCommand(r.resolved)
+		if err != nil {
+			return record, fmt.Errorf("resolve build command for %s: %w", spec.ID, err)
+		}
 	}
-	buildLimits := r.opts.Limits
-	buildLimits.Timeout = buildTimeout
-	buildResult, err := r.backend.Execute(ctx, execution.CommandSpec{
-		Name:    "build",
-		Command: spec.BuildCommand,
-		Dir:     execWorkspace,
-		Limits:  buildLimits,
-	})
-	if err != nil {
-		return record, fmt.Errorf("build command failed to start: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return record, err
+	var buildResult execution.Result
+	if strings.TrimSpace(buildCommand) == "" {
+		buildResult = execution.Result{
+			Name:     "build",
+			Command:  "",
+			ExitCode: 0,
+			Stdout:   "no build step\n",
+			Backend:  r.backend.Name(),
+		}
+	} else {
+		buildTimeout := time.Duration(spec.TimeoutSeconds) * time.Second
+		if buildTimeout <= 0 {
+			buildTimeout = 5 * time.Minute
+		}
+		buildLimits := r.opts.Limits
+		buildLimits.Timeout = buildTimeout
+		buildResult, err = r.backend.Execute(ctx, execution.CommandSpec{
+			Name:    "build",
+			Command: buildCommand,
+			Dir:     execWorkspace,
+			Limits:  buildLimits,
+		})
+		if err != nil {
+			return record, fmt.Errorf("build command failed to start: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return record, err
+		}
 	}
 	record.buildResult = buildResult
 	buildOutput := buildResult.Stdout + "\n" + buildResult.Stderr
-	record.outcome.BuildWarnings, record.outcome.BuildErrors = BuildDiagnostics(buildOutput)
+	report := r.adapter.ParseBuildLog(buildOutput)
+	record.outcome.BuildWarnings = report.Warnings
+	record.outcome.BuildErrors = report.Errors
+	record.outcome.DeadCode = report.DeadCode
 	record.outcome.BuildDuration = buildResult.Duration
 	record.outcome.BuildSucceeded = buildResult.ExitCode == 0 && !buildResult.TimedOut
 	if buildResult.TimedOut {
@@ -323,9 +432,16 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 			if runSpec.TimeoutSeconds <= 0 {
 				runLimits.Timeout = 30 * time.Second
 			}
+			command := strings.TrimSpace(runSpec.Command)
+			if command == "" {
+				command, err = r.adapter.RunCommand(r.resolved, runSpec.Args)
+				if err != nil {
+					return record, fmt.Errorf("resolve run command for %s: %w", spec.ID, err)
+				}
+			}
 			result, err := r.backend.Execute(ctx, execution.CommandSpec{
 				Name:    runSpec.Name,
-				Command: runSpec.Command,
+				Command: command,
 				Dir:     execWorkspace,
 				Stdin:   runSpec.Stdin,
 				Limits:  runLimits,
@@ -339,7 +455,7 @@ func (r *runner) attemptTask(ctx context.Context, spec task.Task, prompt, worksp
 			record.runResults = append(record.runResults, result)
 			runOutcome := scoring.RunOutcome{
 				Name:        runSpec.Name,
-				Command:     runSpec.Command,
+				Command:     command,
 				ExitCode:    result.ExitCode,
 				Stdout:      result.Stdout,
 				Stderr:      result.Stderr,
@@ -412,7 +528,7 @@ func (r *runner) sendRequest(
 	requestCtx, cancel := context.WithTimeout(ctx, r.opts.RequestTimeout)
 	defer cancel()
 
-	finish := func(text string, promptTokens, completionTokens, reasoningTokens, cachedTokens int, finishReason string, ttft, decode time.Duration, interToken []time.Duration, requestErr error) (string, measurement.RequestMetrics, error) {
+	finish := func(text string, promptTokens, completionTokens, reasoningTokens, cachedTokens int, finishReason string, ttft, decode time.Duration, interToken []time.Duration, serverTimings *inference.ServerTimings, requestErr error) (string, measurement.RequestMetrics, error) {
 		metrics.RequestWallMS = round3(measurement.Milliseconds(time.Since(started)))
 		metrics.PromptTokens = promptTokens
 		metrics.CompletionTokens = completionTokens
@@ -439,10 +555,23 @@ func (r *runner) sendRequest(
 		if ttft > 0 {
 			value := round3(measurement.Milliseconds(ttft))
 			metrics.TTFTMS = &value
+		}
+		if serverTimings != nil && (serverTimings.PromptMS != nil || serverTimings.PredictedMS != nil) {
+			metrics.ServerTimings = true
+		}
+		if serverTimings != nil && serverTimings.PromptMS != nil {
+			value := round3(*serverTimings.PromptMS)
+			metrics.PrefillMS = &value
+			metrics.PrefillEstimated = false
+		} else if ttft > 0 {
+			value := round3(measurement.Milliseconds(ttft))
 			metrics.PrefillMS = &value
 			metrics.PrefillEstimated = true
 		}
-		if decode > 0 {
+		if serverTimings != nil && serverTimings.PredictedMS != nil {
+			value := round3(*serverTimings.PredictedMS)
+			metrics.DecodeMS = &value
+		} else if decode > 0 {
 			value := round3(measurement.Milliseconds(decode))
 			metrics.DecodeMS = &value
 		}
@@ -463,7 +592,7 @@ func (r *runner) sendRequest(
 	if r.opts.Streaming {
 		stream, err := r.provider.Stream(requestCtx, request)
 		if err != nil {
-			return finish("", 0, 0, 0, 0, "", 0, 0, nil, err)
+			return finish("", 0, 0, 0, 0, "", 0, 0, nil, nil, err)
 		}
 		collected, streamErr := measurement.CollectStream(stream, started)
 		if errors.Is(streamErr, io.ErrUnexpectedEOF) && collected.FinishReason != "" {
@@ -479,13 +608,14 @@ func (r *runner) sendRequest(
 			collected.TTFT,
 			collected.Decode,
 			collected.InterTokenLatency,
+			collected.ServerTimings,
 			streamErr,
 		)
 	}
 
 	response, err := r.provider.Generate(requestCtx, request)
 	if err != nil {
-		return finish("", 0, 0, 0, 0, "", 0, 0, nil, err)
+		return finish("", 0, 0, 0, 0, "", 0, 0, nil, nil, err)
 	}
 	return finish(
 		response.Text,
@@ -497,6 +627,7 @@ func (r *runner) sendRequest(
 		0,
 		0,
 		nil,
+		response.Timings,
 		nil,
 	)
 }
@@ -567,9 +698,25 @@ func (r *runner) renderTaskNotes(spec task.Task, records []attemptRecord, score 
 	builder.WriteString("# " + spec.ID + ": " + spec.Title + "\n\n")
 	builder.WriteString(fmt.Sprintf("- difficulty: `%s` (weight %d)\n", spec.Difficulty, spec.Difficulty.Weight()))
 	builder.WriteString(fmt.Sprintf("- model: `%s`\n", r.opts.ModelName))
-	builder.WriteString(fmt.Sprintf("- target framework: `%s`\n", r.opts.TargetFramework))
+	version := ""
+	if r.resolved.Spec.Framework != nil && strings.TrimSpace(r.resolved.Spec.Framework.Version) != "" {
+		version = r.resolved.Spec.Framework.Version
+	} else if r.resolved.Spec.Runtime != nil && strings.TrimSpace(r.resolved.Spec.Runtime.Version) != "" {
+		version = r.resolved.Spec.Runtime.Version
+	} else {
+		version = r.resolved.Spec.Language.Version
+	}
+	toolchain := ""
+	if r.record.Settings.Stack != nil {
+		toolchain = r.record.Settings.Stack.Toolchain
+	}
+	builder.WriteString(fmt.Sprintf("- stack: `%s` %s %s, toolchain %s\n", r.resolved.Spec.ID, r.resolved.Spec.DisplayName, version, toolchain))
+	if r.record.Settings.TargetFramework != "" {
+		builder.WriteString(fmt.Sprintf("- target framework: `%s`\n", r.record.Settings.TargetFramework))
+	}
 	builder.WriteString(fmt.Sprintf("- execution backend: `%s`\n", r.backend.Name()))
-	builder.WriteString(fmt.Sprintf("- prompt SHA-256: `%s`\n", hashString(BuildPrompt(spec.Prompt, r.opts.TargetFramework))))
+	prompt, _ := r.promptForTask(spec)
+	builder.WriteString(fmt.Sprintf("- prompt SHA-256: `%s`\n", hashString(prompt)))
 	builder.WriteString(fmt.Sprintf("- passed: `%t`\n", score.Passed))
 	builder.WriteString(fmt.Sprintf("- score: `%.2f` (acceptance %.2f, contract %.2f, quality %.2f, efficiency %.2f)\n",
 		score.Score, score.Components.Acceptance, score.Components.Contract,

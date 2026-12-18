@@ -3,7 +3,6 @@ package scoring
 import (
 	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/eggoor/codeprobe/internal/task"
@@ -53,6 +52,7 @@ type AttemptOutcome struct {
 	BuildSucceeded   bool          `json:"build_succeeded"`
 	BuildWarnings    int           `json:"build_warnings"`
 	BuildErrors      int           `json:"build_errors"`
+	DeadCode         bool          `json:"dead_code"`
 	BuildDuration    time.Duration `json:"-"`
 	BuildLog         string        `json:"-"`
 	Runs             []RunOutcome  `json:"runs"`
@@ -366,10 +366,7 @@ func scoreQuality(attempt AttemptOutcome) (float64, map[string]float64) {
 	detail["warnings"] = -warningPenalty
 	score -= warningPenalty
 
-	lowerLog := strings.ToLower(buildLogText(attempt))
-	if strings.Contains(lowerLog, "cs0168") ||
-		strings.Contains(lowerLog, "cs0219") ||
-		strings.Contains(lowerLog, "cs8321") {
+	if attempt.DeadCode {
 		detail["dead_code"] = -2
 		score -= 2
 	}
@@ -395,13 +392,6 @@ func scoreQuality(attempt AttemptOutcome) (float64, map[string]float64) {
 		score = 0
 	}
 	return round2(score), detail
-}
-
-// buildLogText is populated by the examiner in Failure or policy messages when
-// warnings need to be inspected. Warnings are counted directly; this fallback
-// keeps the dead-code check deterministic when a caller supplies text.
-func buildLogText(attempt AttemptOutcome) string {
-	return attempt.BuildLog + "\n" + strings.Join(attempt.PolicyMessages, "\n")
 }
 
 func classifyFailure(attempt AttemptOutcome) string {

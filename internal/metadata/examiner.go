@@ -218,6 +218,7 @@ func NewExaminerStats(input ExaminerInput, started time.Time) ExaminerStats {
 		StartedAtUTC:   started.UTC().Format(time.RFC3339),
 		Notes: []string{
 			"statistics are collected by the CodeProbe harness; values that the harness cannot observe remain null",
+			"examiner token, TTFT and throughput fields are null because the harness does not expose the examining agent's usage",
 			"examiner platform: " + runtime.GOOS + "/" + runtime.GOARCH,
 			"agent turns, tool calls and shell commands are not exposed to the harness process and remain null",
 			"files_written counts result artifacts written below the run directory",
@@ -233,7 +234,9 @@ func NewExaminerStats(input ExaminerInput, started time.Time) ExaminerStats {
 }
 
 // FinishExaminerStats records final values that the harness can measure.
-func FinishExaminerStats(stats *ExaminerStats, ended time.Time, testeeRequests int, promptTokens, completionTokens, reasoningTokens, cachedTokens int) {
+// Token, TTFT and throughput fields describe the examining agent and remain
+// null because the harness does not expose the examining agent's usage.
+func FinishExaminerStats(stats *ExaminerStats, ended time.Time, testeeRequests int) {
 	if stats == nil {
 		return
 	}
@@ -245,10 +248,6 @@ func FinishExaminerStats(stats *ExaminerStats, ended time.Time, testeeRequests i
 	}
 	stats.EndedAtUTC = stringPointer(ended.UTC().Format(time.RFC3339))
 	stats.TesteeRequests = intPointer(testeeRequests)
-	stats.PromptTokens = intPointer(promptTokens)
-	stats.CompletionTokens = intPointer(completionTokens)
-	stats.ReasoningTokens = intPointer(reasoningTokens)
-	stats.CachedPromptTokens = intPointer(cachedTokens)
 }
 
 func hashText(value string) string {

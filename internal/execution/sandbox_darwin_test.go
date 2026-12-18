@@ -104,6 +104,9 @@ func TestSandboxExecBuildsDotnetProject(t *testing.T) {
 	if build.ExitCode != 0 {
 		t.Fatalf("build exit = %d\nstdout:\n%s\nstderr:\n%s", build.ExitCode, build.Stdout, build.Stderr)
 	}
+	if combined := build.Stdout + build.Stderr; strings.Contains(combined, "MSBuild server") {
+		t.Fatalf("build output should not mention MSBuild server:\n%s", combined)
+	}
 
 	run, err := backend.Execute(context.Background(), CommandSpec{
 		Name:    "run",

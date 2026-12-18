@@ -4,6 +4,10 @@ The first Examiner's action is not to send a prompt to the testee. The first act
 
 Never invent a value. If a value cannot be measured, is hidden by the inference server, or is not applicable, store `null`, a short `reason`, and the command/endpoint that was tried. Distinguish measured values from server-reported values and from values inferred from a model file. Record units for every number.
 
+## Technology stack
+
+Choose the stack with `--stack` (for example `--stack python` or `--stack csharp-dotnet@net10.0`); the default is an explicit `--stack`, then evidence from `--project`, then C# on .NET 10; tasks that are not available for the stack are skipped and recorded in run.json; never compare scores of different stacks.
+
 ## Stack under test
 
 Unless otherwise explicitly specified by the user, the Examiner shall instruct the model under to write code using the latest stable version of the C# programming language supported on the latest stable LTS version of .NET.

@@ -29,13 +29,10 @@ If no argument is supplied, the program must exit with code 2 and print `missing
 
 ```json
 {
-  "build": {
-    "command": "dotnet build App.csproj -c Release --nologo"
-  },
   "runs": [
     {
       "name": "with-argument",
-      "command": "dotnet run --project App.csproj -c Release --no-build -- \"benchmark probe\"",
+      "args": ["benchmark probe"],
       "timeout_seconds": 30,
       "checks": [
         {"name": "exit-code-zero", "type": "exit_code", "exit_code": 0},
@@ -44,7 +41,6 @@ If no argument is supplied, the program must exit with code 2 and print `missing
     },
     {
       "name": "missing-argument",
-      "command": "dotnet run --project App.csproj -c Release --no-build",
       "timeout_seconds": 30,
       "checks": [
         {"name": "missing-argument-exit-code", "type": "exit_code", "exit_code": 2},

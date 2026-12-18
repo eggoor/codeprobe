@@ -36,13 +36,10 @@ If the argument is missing, is not a non-negative integer, or there is more than
 
 ```json
 {
-  "build": {
-    "command": "dotnet build App.csproj -c Release --nologo"
-  },
   "runs": [
     {
       "name": "fifteen",
-      "command": "dotnet run --project App.csproj -c Release --no-build -- 15",
+      "args": ["15"],
       "timeout_seconds": 30,
       "checks": [
         {"name": "fifteen-exit-code", "type": "exit_code", "exit_code": 0},
@@ -51,7 +48,7 @@ If the argument is missing, is not a non-negative integer, or there is more than
     },
     {
       "name": "zero",
-      "command": "dotnet run --project App.csproj -c Release --no-build -- 0",
+      "args": ["0"],
       "timeout_seconds": 30,
       "checks": [
         {"name": "zero-exit-code", "type": "exit_code", "exit_code": 0},
@@ -60,7 +57,7 @@ If the argument is missing, is not a non-negative integer, or there is more than
     },
     {
       "name": "invalid",
-      "command": "dotnet run --project App.csproj -c Release --no-build -- -3",
+      "args": ["-3"],
       "timeout_seconds": 30,
       "checks": [
         {"name": "invalid-exit-code", "type": "exit_code", "exit_code": 2},

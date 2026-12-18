@@ -53,6 +53,9 @@ func Validate(task Task) error {
 	if err := validateSourcePolicy(task.SourcePolicy); err != nil {
 		problems = append(problems, err.Error())
 	}
+	if err := ValidateNeutral(task); err != nil {
+		problems = append(problems, err.Error())
+	}
 
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
@@ -84,9 +87,8 @@ func ValidateExecutable(task Task) error {
 	return nil
 }
 
-// ValidateNeutral checks the migration-only rules for language-neutral task
-// definitions. Raw shell commands require an explicit stack ID; this is not
-// part of Validate yet because bundled tasks still use commands with StackAuto.
+// ValidateNeutral checks language-neutral task rules. Raw shell commands and
+// build commands require an explicit stack_id; neutral tasks use args.
 func ValidateNeutral(task Task) error {
 	var problems []string
 	stackID := strings.TrimSpace(task.StackID)

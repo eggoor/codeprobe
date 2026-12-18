@@ -151,20 +151,50 @@ metadata completeness, then lower benchmark wall time.
 Durations are seconds unless the field ends in `_ms`; sizes are bytes; rates are
 tokens per second.
 
-- `ttft_ms`: time from request send to the first streamed text token.
-- `prefill_ms`: server-reported prompt processing, or TTFT marked as estimated.
-- `decode_ms`: first token to last token.
-- `prompt_tokens_per_s`: aggregate prompt tokens divided by aggregate prefill
-  seconds.
+- `ttft_ms`: time from request send to the first streamed text token. It is
+  always client-measured.
+- `prefill_ms`: server-reported prompt processing when the server provides it
+  (`timings.prompt_ms` / prompt eval), otherwise TTFT marked as an estimate.
+  `prefill_estimated` is `false` when server timings are used.
+- `decode_ms`: server-reported generation time when the server provides it
+  (`timings.predicted_ms`), otherwise first token to last token.
+- `prompt_tokens_per_s`: aggregate uncached prompt tokens divided by aggregate
+  prefill seconds. Only requests with a positive prefill time and
+  uncached prompt tokens (`prompt_tokens - cached_prompt_tokens`, never below 0)
+  contribute to the numerator and denominator; fully cached prompts are excluded
+  from prompt-rate totals and per-request prompt-rate distributions.
 - `generation_tokens_per_s`: aggregate completion tokens divided by aggregate
-  decode seconds.
+  decode seconds. Only requests with a positive decode time contribute to the
+  numerator and denominator.
 - `end_to_end_tokens_per_s`: total tokens divided by benchmark wall time.
+- `throughput.method`: `server` when every successful request with timing had
+  server timings, `client_estimate` when none had, `mixed` when both appear, or
+  `unavailable` when no successful request reported prefill or decode timing.
 - Per-request distributions include count, mean, median, p95, min, max, and
   population standard deviation.
 
 Rates are computed from totals over total seconds, never by averaging
-per-request rates. Token counts are server-reported when available; otherwise
+per-request rates. Token totals remain the raw prompt/completion counts; cached
+prompt tokens are excluded only from prompt-rate calculations because they are
+not processed again. Token counts are server-reported when available; otherwise
 CodeProbe labels an estimate. Sources are never mixed silently.
+
+## Resources
+
+`run.json.resources` records host resource samples taken during the benchmark.
+When the inference endpoint is local (`localhost`, a loopback IP, or an IP of a
+local interface), CodeProbe samples host CPU/RAM and NVIDIA GPU metrics and
+stores peak/average values. Values are system-wide and include builds and the
+examiner. When the inference endpoint is remote, resource values are `null` and
+`notes` explain that the inference server's resource use was not measured.
+
+## Examiner stats
+
+`examiner/stats.json` describes the examining harness/agent, not the testee.
+Wall-clock times, requests sent to the testee, and file/error/retry counts may
+be recorded when the harness can observe them. Examiner token, TTFT, and
+throughput fields remain `null` with a reason because the harness does not
+expose the examining agent's usage.
 
 ## Inspecting results
 
@@ -185,7 +215,7 @@ validity, UTF-8, required artifacts, score ranges, and per-task consistency.
 
 ```sh
 codeprobe results leaderboard
-codeprobe results leaderboard --stack go-1.27 --json
+codeprobe results leaderboard --stack python-cpython --json
 ```
 
 `results leaderboard` scans every readable `run.json` under the results root and

@@ -1,0 +1,19 @@
+# Recursive's Flint (MLX mixed 3/4-bit quantization) on the local MLX server.
+# The server address and context size are set in the OpenCode provider "mlx".
+# Small context. Best for precise one-file fixes; one job at a time. Large
+# files overflow the context and the job then ends without any output.
+- id: eair-mlx
+  family: recursive
+  loads_agents_md: true
+  strength: 3
+  cost: free
+  disabled_till: 2026-12-18T00:00:00Z
+  models: [mlx/mlx-community/flint-mixed-3-4bit]
+  usage: opencode-db
+  usage_db: ~/.local/share/opencode/opencode.db
+  command: opencode run --standalone --auto -m {model} "$(cat {prompt_file})"
+  server_command: opencode run --server {server_url} --auto --title {title} -m {model} "$(cat {prompt_file})"
+  login: no credentials; start the MLX server configured in the OpenCode provider "mlx"
+  limit_patterns: ['prompt is too long', 'context length exceeded']
+  login_patterns: ['connection refused', 'ECONNREFUSED', 'EHOSTUNREACH']
+  max_prompt_tokens: 20480 # context 28672 minus 8192 output

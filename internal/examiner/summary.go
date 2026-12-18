@@ -64,7 +64,16 @@ func (r *runner) renderSummary(quality scoring.QualityReport) string {
 	builder.WriteString(fmt.Sprintf("- Model directory: `%s`\n", record.ModelDir))
 	builder.WriteString(fmt.Sprintf("- API model ID: `%s`\n", record.Settings.ModelID))
 	builder.WriteString(fmt.Sprintf("- Endpoint: `%s`\n", record.Settings.BaseURL))
-	builder.WriteString(fmt.Sprintf("- Target framework: `%s`\n", record.Settings.TargetFramework))
+	if record.Settings.Stack != nil {
+		builder.WriteString(fmt.Sprintf("- Stack: `%s` %s %s, toolchain %s\n",
+			record.Settings.Stack.ID,
+			record.Settings.Stack.DisplayName,
+			record.Settings.Stack.Version,
+			record.Settings.Stack.Toolchain))
+	}
+	if record.Settings.TargetFramework != "" {
+		builder.WriteString(fmt.Sprintf("- Target framework: `%s`\n", record.Settings.TargetFramework))
+	}
 	builder.WriteString(fmt.Sprintf("- Execution backend: `%s`\n", record.Settings.Backend))
 	for _, key := range sortedKeys(record.Settings.BackendDetails) {
 		builder.WriteString(fmt.Sprintf("  - %s: %s\n", key, record.Settings.BackendDetails[key]))
@@ -92,9 +101,12 @@ func (r *runner) renderSummary(quality scoring.QualityReport) string {
 	builder.WriteString(fmt.Sprintf("| Token source | `%s` |\n", record.Tokens.Method))
 	builder.WriteString(fmt.Sprintf("| Prompt reading time | %.3f s |\n", record.Timing.PromptReadingS))
 	builder.WriteString(fmt.Sprintf("| Generation time | %.3f s |\n", record.Timing.GenerationS))
-	builder.WriteString(fmt.Sprintf("| Prompt tokens/s | %.3f |\n", record.Throughput.PromptTokensPerS))
-	builder.WriteString(fmt.Sprintf("| Generation tokens/s | %.3f |\n", record.Throughput.GenerationTokensPerS))
+	builder.WriteString(fmt.Sprintf("| Prompt tokens/s | %s |\n", formatRate(record.Throughput.PromptTokensPerS)))
+	builder.WriteString(fmt.Sprintf("| Generation tokens/s | %s |\n", formatRate(record.Throughput.GenerationTokensPerS)))
 	builder.WriteString(fmt.Sprintf("| End-to-end tokens/s | %.3f |\n", record.Throughput.EndToEndTokensPerS))
+	if record.Throughput.Method != "" {
+		builder.WriteString(fmt.Sprintf("| Throughput method | `%s` |\n", record.Throughput.Method))
+	}
 	if record.Timing.TTFTMS.Count > 0 {
 		builder.WriteString(fmt.Sprintf("| TTFT mean / median / p95 | %.3f / %.3f / %.3f ms |\n",
 			record.Timing.TTFTMS.Mean, record.Timing.TTFTMS.Median, record.Timing.TTFTMS.P95))
@@ -175,11 +187,11 @@ func (r *runner) renderSummary(quality scoring.QualityReport) string {
 	if r.opts.BackendName == "sandbox-exec" || record.Settings.Backend == "sandbox-exec" {
 		builder.WriteString("- The macOS `sandbox-exec` backend runs commands directly on the host with broad process and Mach access, denies network and file writes outside the workspace, permits global file-metadata reads, applies per-process CPU-time and per-file size caps, and cannot enforce memory, CPU-core or PID limits. Prefer Docker for untrusted code.\n")
 	}
-	if r.opts.TargetFramework == "net10.0" && r.testeeEnvironment.DotNet.Version != nil {
-		builder.WriteString("- The build host toolchain is recorded in `testee/environment.json`; verify that it supports the target framework.\n")
+	if record.Settings.Stack != nil && record.Settings.Stack.Toolchain != "" {
+		builder.WriteString("- The toolchain version was recorded during preflight; see `run.json.settings.stack` and `raw/commands/toolchain-preflight.log`.\n")
 	}
 	builder.WriteString("- Generated code executed only through the configured backend; see `run.json.settings.backend_details` for its enforced guarantees.\n")
-	builder.WriteString("- No model failure was retried.\n")
+	builder.WriteString("- Infrastructure errors may be retried automatically; model-response failures are not retried.\n")
 	if r.examinerServer.Shared.Shared != nil && *r.examinerServer.Shared.Shared {
 		builder.WriteString("- The examiner and testee use the same configured inference endpoint; concurrent examiner and testee requests may interfere with timing measurements.\n")
 	} else if r.examinerServer.API.BaseURL == nil {
@@ -231,4 +243,11 @@ func escapeCell(value string) string {
 	value = strings.ReplaceAll(value, "|", `\|`)
 	value = strings.ReplaceAll(value, "\n", " ")
 	return value
+}
+
+func formatRate(value float64) string {
+	if value == 0 {
+		return "not measured"
+	}
+	return fmt.Sprintf("%.3f", value)
 }

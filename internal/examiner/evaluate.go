@@ -14,36 +14,6 @@ import (
 	"github.com/eggoor/codeprobe/internal/task"
 )
 
-var buildDiagnosticPattern = regexp.MustCompile(`(?m)(?:^|[\s:])(warning|error)\s+([A-Za-z]{2,})[0-9]{2,}`)
-var summaryDiagnosticPattern = regexp.MustCompile(`(?i)(warning\(s\)|error\(s\))`)
-
-// BuildDiagnostics counts unique compiler warnings and errors in a build log.
-// MSBuild prints the same diagnostic more than once (inline and in the failure
-// summary), so identical lines are counted once.
-func BuildDiagnostics(log string) (warnings, errors int) {
-	seen := make(map[string]bool)
-	for _, line := range strings.Split(log, "\n") {
-		if summaryDiagnosticPattern.MatchString(line) {
-			continue
-		}
-		match := buildDiagnosticPattern.FindStringSubmatch(line)
-		if match == nil {
-			continue
-		}
-		key := strings.TrimSpace(line)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		if strings.EqualFold(match[1], "warning") {
-			warnings++
-		} else {
-			errors++
-		}
-	}
-	return warnings, errors
-}
-
 // EvaluateCheck evaluates one deterministic check against a command result.
 func EvaluateCheck(check task.Check, workspace string, result execution.Result) scoring.CheckOutcome {
 	outcome := scoring.CheckOutcome{

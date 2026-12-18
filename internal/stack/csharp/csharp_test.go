@@ -580,3 +580,14 @@ func writeFile(t *testing.T, dir, rel, content string) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 }
+
+func TestBuildPromptExampleIncludesImplicitUsings(t *testing.T) {
+	adapter := csharp.New()
+	prompt, err := adapter.BuildPrompt("solve it", resolvedFor("net10.0"))
+	if err != nil {
+		t.Fatalf("BuildPrompt() error = %v", err)
+	}
+	if !strings.Contains(prompt, "<ImplicitUsings>enable</ImplicitUsings>") {
+		t.Fatalf("prompt example missing ImplicitUsings:\n%s", prompt)
+	}
+}

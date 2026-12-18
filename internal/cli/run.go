@@ -27,6 +27,8 @@ func executeRun(args []string) error {
 		dockerBinary    string
 		sandboxBinary   string
 		targetFramework string
+		stackSelector   string
+		projectDir      string
 		attempts        int
 		seed            int64
 		maxTokens       int
@@ -47,13 +49,15 @@ func executeRun(args []string) error {
 	flags.StringVar(&resultsRoot, "results-root", "", "results directory (default: <root>/results)")
 	flags.StringVar(&baseURL, "base-url", "", "inference endpoint override")
 	flags.StringVar(&backend, "backend", "auto", "execution backend: auto, docker or sandbox-exec")
-	flags.StringVar(&dockerImage, "docker-image", "", "Docker image (default mcr.microsoft.com/dotnet/sdk:10.0)")
+	flags.StringVar(&dockerImage, "docker-image", "", "Docker image (default: chosen by the stack)")
 	flags.StringVar(&dockerBinary, "docker", "", "Docker CLI path")
 	flags.StringVar(&sandboxBinary, "sandbox-exec", "", "macOS sandbox-exec path")
-	flags.StringVar(&targetFramework, "target-framework", "net10.0", "target framework for submitted projects")
+	flags.StringVar(&targetFramework, "target-framework", "", "shorthand for --stack csharp-dotnet@<tfm>")
+	flags.StringVar(&stackSelector, "stack", "", "stack selector (for example python or csharp-dotnet@net10.0)")
+	flags.StringVar(&projectDir, "project", "", "project directory for stack inference")
 	flags.IntVar(&attempts, "attempts", 1, "generation attempts per task")
 	flags.Int64Var(&seed, "seed", 42, "sampling seed")
-	flags.IntVar(&maxTokens, "max-tokens", 4096, "maximum output tokens per request")
+	flags.IntVar(&maxTokens, "max-tokens", 16384, "maximum output tokens per request")
 	flags.Float64Var(&temperature, "temperature", 0.2, "sampling temperature")
 	flags.Float64Var(&topP, "top-p", 0.95, "nucleus sampling probability")
 	flags.IntVar(&topK, "top-k", -1, "top-k sampling (-1 leaves the server default)")
@@ -118,6 +122,8 @@ func executeRun(args []string) error {
 		Streaming:         !noStream,
 		StreamingSet:      true,
 		TargetFramework:   targetFramework,
+		Stack:             stackSelector,
+		ProjectDir:        projectDir,
 		RequestTimeout:    requestTimeout,
 		BackendName:       backend,
 		DockerImage:       dockerImage,

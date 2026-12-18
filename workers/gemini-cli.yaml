@@ -1,0 +1,21 @@
+# Google's Gemini CLI with Gemini 3.8 Flash.
+# Retrieves its Gemini API key from macOS Keychain at execution time.
+# The key can also reach other Gemini models: use only the model listed here. It
+# is free only while the key's Google project has no billing enabled.
+# The free tier allows 5 requests per minute (seen 2026-12-17). The CLI gives up
+# when it must wait about a minute, so use this worker only for very small jobs.
+# "503 overloaded" can occur; the CLI retries it by itself, so it counts as a
+# limit only when it ends the job.
+# --skip-trust: worker clones are new folders, and headless runs refuse untrusted ones.
+- id: gemini-cli
+  family: google
+  loads_agents_md: false
+  strength: 4
+  cost: free
+  disabled_till: 2026-12-17T21:21:00Z
+  models: [gemini-3.8-flash]
+  command: GEMINI_API_KEY="$(security find-generic-password -s gemini -a "$(id -un)" -w)" gemini --yolo --skip-trust -m {model} -p "$(cat {prompt_file})" < /dev/null
+  login: macOS Keychain; service gemini; account $(id -un)
+  limit_patterns: ['RESOURCE_EXHAUSTED', 'quota', '\b429\b', 'rate limit', '\b503\b', 'overloaded', 'prompt is too long', 'context length exceeded']
+  login_patterns: ['login required', 'authenticate', 'set an Auth method', 'GEMINI_API_KEY', 'API key not valid', 'API_KEY_INVALID']
+  max_prompt_tokens: 768000

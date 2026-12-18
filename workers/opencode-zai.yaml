@@ -1,0 +1,20 @@
+# Z.ai's free GLM-4.7-Flash through OpenCode's built-in "zai" provider.
+# Retrieves its API key from macOS Keychain at execution time.
+# The key also gives access to paid Z.ai models: use only the model listed here.
+# One job at a time (account concurrency limit). "Temporarily overloaded" is
+# frequent; OpenCode retries it by itself, so it counts as a limit only when it
+# ends the job. Best for small tasks.
+- id: opencode-zai
+  family: zhipu
+  loads_agents_md: true
+  strength: 2
+  cost: free
+  disabled_till:
+  models: [zai/glm-4.7-flash]
+  usage: opencode-db
+  usage_db: ~/.local/share/opencode/opencode.db
+  command: ZHIPU_API_KEY="$(security find-generic-password -s opencode-zai -a "$(id -un)" -w)" opencode run --standalone --auto -m {model} "$(cat {prompt_file})"
+  login: macOS Keychain; service opencode-zai; account $(id -un)
+  limit_patterns: ['rate limit', '\b429\b', '\b1302\b', '\b1305\b', '\b1113\b', 'temporarily overloaded', 'quota', 'insufficient balance', 'prompt is too long', 'context length exceeded']
+  login_patterns: ['\b401\b', 'unauthorized', 'invalid api key', '\b1000\b.*auth']
+  max_prompt_tokens: 768000

@@ -1,0 +1,17 @@
+# GitHub Copilot CLI on Copilot Free, with a monthly allowance.
+# Copilot Free picks the model for each request and does not report it, so
+# "fusion" is only a label and the command passes no model.
+- id: copilot-cli
+  family: unknown
+  loads_agents_md: true
+  strength: 3
+  cost: free
+  disabled_till: 2026-12-17T22:54:31Z
+  models: [fusion]
+  usage: copilot
+  command: copilot --allow-all-tools -p "$(cat {prompt_file})" < /dev/null
+  login: copilot # then /login
+  # Not plain "credits": every run prints an "AI Credits" usage line.
+  limit_patterns: ['quota', 'rate limit', '\b429\b', 'premium requests', 'out of (ai )?credits', 'credit limit', 'prompt is too long', 'context length exceeded']
+  login_patterns: ['/login', 'not authenticated']
+  max_prompt_tokens: 768000

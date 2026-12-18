@@ -42,6 +42,15 @@ func (w *limitedWriter) String() string {
 	return w.buffer.String()
 }
 
+// dotnetIsolationEnv disables .NET build servers and shared compilation so
+// that no process of one submission may outlive its build or influence another
+// one, and the build does not wait for a server that the sandbox blocks.
+var dotnetIsolationEnv = []string{
+	"DOTNET_CLI_USE_MSBUILD_SERVER=0",
+	"MSBUILDDISABLENODEREUSE=1",
+	"UseSharedCompilation=false",
+}
+
 func sanitizedEnvironment(extra []string) []string {
 	base := []string{
 		"PATH=" + os.Getenv("PATH"),
@@ -54,6 +63,7 @@ func sanitizedEnvironment(extra []string) []string {
 		"DOTNET_CLI_TELEMETRY_OPTOUT=1",
 		"DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
 	}
+	base = append(base, dotnetIsolationEnv...)
 	base = append(base, extra...)
 	return base
 }

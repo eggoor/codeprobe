@@ -1,0 +1,18 @@
+# OpenAI's Codex CLI, included with a ChatGPT account.
+# Sandboxed: it writes only to the working directory, temporary folders and the
+# Go caches, with network access for module downloads. It cannot commit.
+# GOFLAGS=-buildvcs=false: Go cannot read the Git status inside the sandbox.
+# The CLI reports the reset time in local time; disabled_till is UTC.
+- id: codex-cli
+  family: openai
+  loads_agents_md: true
+  strength: 4
+  cost: free
+  disabled_till: 2027-01-09T21:08:00Z
+  models: [gpt-6-luna]
+  usage: codex
+  command: GOFLAGS=-buildvcs=false codex exec -s workspace-write -c sandbox_workspace_write.network_access=true --add-dir "$(go env GOCACHE)" --add-dir "$(go env GOMODCACHE)" -m {model} "$(cat {prompt_file})" < /dev/null
+  login: codex login
+  limit_patterns: ['usage limit', 'rate limit', '\b429\b', 'prompt is too long', 'context length exceeded']
+  login_patterns: ['not logged in', 'codex login']
+  max_prompt_tokens: 768000

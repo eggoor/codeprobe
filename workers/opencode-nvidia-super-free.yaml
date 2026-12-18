@@ -1,0 +1,18 @@
+# OpenCode's NVIDIA Nemotron 3.5 Super VL Free.
+# Uses the existing OpenCode provider configuration and authentication.
+# Free limits are counted per model, so each model has its own definition.
+- id: opencode-nvidia-super-free
+  family: nvidia
+  loads_agents_md: true
+  strength: 3
+  cost: free
+  disabled_till: 2026-12-17T22:31:49Z
+  models: [opencode/nemotron-3.5-super-vl-free]
+  usage: opencode-db
+  usage_db: ~/.local/share/opencode/opencode.db
+  command: opencode run --standalone --auto -m {model} "$(cat {prompt_file})"
+  server_command: opencode run --server {server_url} --auto --title {title} -m {model} "$(cat {prompt_file})"
+  login: opencode auth login
+  limit_patterns: ['rate limit', '\b429\b', 'quota', 'usage limit reached', 'prompt is too long', 'context length exceeded']
+  login_patterns: ['auth login', 'unauthorized']
+  max_prompt_tokens: 768000

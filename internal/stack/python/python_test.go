@@ -428,16 +428,17 @@ func TestSourceRules(t *testing.T) {
 		{"import pip", "import pip\n", true},
 		{"from ensurepip", "from ensurepip import bootstrap\n", true},
 		{"indented import pip", "    import pip\n", true},
-		{"subprocess pip", `subprocess.run(["python3", "-m", "pip", "install", "x"])`, true},
-		{"multiline subprocess pip", "subprocess.run(\n    [\"pip\", \"install\", \"x\"]\n)", true},
-		{"os.system pip", `os.system("pip install x")`, true},
-		{"runpy ensurepip", `runpy.run_module("ensurepip")`, true},
-		{"python -m ensurepip", `cmd = "python3 -m ensurepip"`, true},
-		{"pip install command", `raise SystemExit("pip install x")`, true},
+		{"subprocess pip", `subprocess.run(["python3", "-m", "pip", "install", "x"])`, false},
+		{"multiline subprocess pip", "subprocess.run(\n    [\"pip\", \"install\", \"x\"]\n)", false},
+		{"os.system pip", `os.system("pip install x")`, false},
+		{"runpy ensurepip", `runpy.run_module("ensurepip")`, false},
+		{"python -m ensurepip", `cmd = "python3 -m ensurepip"`, false},
+		{"pip install command", `raise SystemExit("pip install x")`, false},
 		{"ordinary import", "import os\nimport sys\n", false},
 		{"ordinary subprocess", `subprocess.run(["python3", "main.py"])`, false},
 		{"pipeline identifier", `pipeline = "install"`, false},
 		{"pipe word", `print("pipe")`, false},
+		{"harmless comment", "# no pip install needed\n", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -662,5 +663,32 @@ func writeFile(t *testing.T, dir, rel, content string) {
 	}
 	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
+	}
+}
+
+func TestSourceRulesAllowHarmlessPipComments(t *testing.T) {
+	adapter := python.New()
+	rules, err := adapter.SourceRules(resolvedFor(""))
+	if err != nil {
+		t.Fatalf("SourceRules() error = %v", err)
+	}
+	comment := []byte("# no pip install needed\nprint('ok')\n")
+	for _, pattern := range rules.ForbiddenPatterns {
+		re := regexp.MustCompile(pattern)
+		if re.Match(comment) {
+			t.Fatalf("harmless comment matched forbidden pattern %q", pattern)
+		}
+	}
+	importSource := []byte("import pip\n")
+	matched := false
+	for _, pattern := range rules.ForbiddenPatterns {
+		re := regexp.MustCompile(pattern)
+		if re.Match(importSource) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		t.Fatal("import pip should be forbidden")
 	}
 }

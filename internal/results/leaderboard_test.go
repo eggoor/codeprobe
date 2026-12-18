@@ -295,7 +295,7 @@ func TestRenderLeaderboard(t *testing.T) {
 	if strings.Contains(rendered, "abcdef1234567890") {
 		t.Errorf("rendered hash was not truncated:\n%s", rendered)
 	}
-	if !strings.Contains(rendered, `pipe\|model*`) {
+	if !strings.Contains(rendered, `pipe\|model\*`) {
 		t.Errorf("rendered model not escaped or marked provisional:\n%s", rendered)
 	}
 	if !strings.Contains(rendered, "Provisional") {
@@ -310,6 +310,65 @@ func TestRenderLeaderboard(t *testing.T) {
 	empty := RenderLeaderboard(BuildLeaderboard(nil, LeaderboardFilter{}))
 	if !strings.Contains(empty, "No completed runs to show.") {
 		t.Errorf("empty leaderboard = %q", empty)
+	}
+}
+
+func TestRenderLeaderboardExcludedRuns(t *testing.T) {
+	// (a) no cohort and Excluded {"running":1,"failed":2,"missing_scores":1}
+	// gives exactly "# Leaderboard\n\nNo completed runs to show.\n\nExcluded runs: failed 2, missing_scores 1, running 1.\n"
+	leaderboard := Leaderboard{
+		Cohorts:  []LeaderboardCohort{},
+		Excluded: map[string]int{"running": 1, "failed": 2, "missing_scores": 1},
+	}
+	rendered := RenderLeaderboard(leaderboard)
+	expected := "# Leaderboard\n\nNo completed runs to show.\n\nExcluded runs: failed 2, missing_scores 1, running 1.\n"
+	if rendered != expected {
+		t.Errorf("case (a) rendered = %q, want %q", rendered, expected)
+	}
+
+	// (b) one cohort and Excluded {"failed":1}: the line appears, and its index
+	// in the output is greater than the index of the table row of the model.
+	leaderboard2 := Leaderboard{
+		Cohorts: []LeaderboardCohort{{
+			Stack:         "go",
+			TaskSetSHA256: "abcdef1234567890abcdef",
+			TasksTotal:    10,
+			Entries: []LeaderboardEntry{{
+				Rank:      1,
+				ModelName: "alpha",
+				Runs:      1,
+			}},
+		}},
+		Excluded: map[string]int{"failed": 1},
+	}
+	rendered2 := RenderLeaderboard(leaderboard2)
+	// find index of "Excluded runs" line
+	excludedIdx := strings.Index(rendered2, "Excluded runs")
+	tableIdx := strings.Index(rendered2, "| 1 | alpha")
+	if excludedIdx <= tableIdx {
+		t.Errorf("case (b) excluded runs index %d should be greater than table row index %d", excludedIdx, tableIdx)
+	}
+	if !strings.Contains(rendered2, "Excluded runs: failed 1.\n\nGeneration tokens/s") {
+		t.Errorf("case (b) missing blank line after the excluded runs line:\n%s", rendered2)
+	}
+
+	// (c) nothing excluded: the text "Excluded runs" does not appear.
+	leaderboard3 := Leaderboard{
+		Cohorts: []LeaderboardCohort{{
+			Stack:         "go",
+			TaskSetSHA256: "abcdef1234567890abcdef",
+			TasksTotal:    10,
+			Entries: []LeaderboardEntry{{
+				Rank:      1,
+				ModelName: "alpha",
+				Runs:      1,
+			}},
+		}},
+		Excluded: map[string]int{},
+	}
+	rendered3 := RenderLeaderboard(leaderboard3)
+	if strings.Contains(rendered3, "Excluded runs") {
+		t.Errorf("case (c) rendered should not contain 'Excluded runs', got %q", rendered3)
 	}
 }
 

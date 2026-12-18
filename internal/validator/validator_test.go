@@ -6,8 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eggoor/codeprobe/internal/stack/builtin"
 	"github.com/eggoor/codeprobe/internal/task"
 )
+
+func toPtr[T any](v T) *T {
+	return &v
+}
 
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
@@ -55,11 +60,9 @@ Write a program that exits with code 0.
 
 ` + "```json" + `
 {
-  "build": {"command": "dotnet build App.csproj -c Release"},
   "runs": [
     {
       "name": "run",
-      "command": "dotnet run --project App.csproj --no-build",
       "checks": [
         {"name": "exit", "type": "exit_code", "exit_code": 0},
         {"name": "empty", "type": "stdout_equals", "value": ""}
@@ -117,5 +120,138 @@ func TestTaskTableOrdersByDifficulty(t *testing.T) {
 	}
 	if strings.Index(table, "task-001-trivial") > strings.Index(table, "task-002-easy") {
 		t.Fatalf("table is not ordered from easy to hard:\n%s", table)
+	}
+}
+
+func TestValidateTaskStackIDs(t *testing.T) {
+	registry, err := builtin.Registry()
+	if err != nil {
+		t.Fatalf("failed to get builtin registry: %v", err)
+	}
+
+	tests := []struct {
+		name         string
+		spec         task.Task
+		wantErrors   int
+		wantMessages []string
+	}{
+		{
+			name: "stack_id python-cpython (no stack issue)",
+			spec: task.Task{
+				StackID:           "python-cpython",
+				EvaluationProfile: "default",
+				Runs: []task.RunSpec{
+					{
+						Name: "run",
+						Checks: []task.Check{
+							{Name: "exit", Type: task.CheckExitCode, ExitCode: toPtr(0)},
+						},
+					},
+				},
+			},
+			wantErrors:   0,
+			wantMessages: nil,
+		},
+		{
+			name: "stack_id python (alias message)",
+			spec: task.Task{
+				StackID:           "python",
+				EvaluationProfile: "default",
+				Runs: []task.RunSpec{
+					{
+						Name: "run",
+						Checks: []task.Check{
+							{Name: "exit", Type: task.CheckExitCode, ExitCode: toPtr(0)},
+						},
+					},
+				},
+			},
+			wantErrors: 1,
+			wantMessages: []string{
+				`stack_id "python" is an alias; use the canonical ID "python-cpython"`,
+			},
+		},
+		{
+			name: "stack_id cobol (not registered)",
+			spec: task.Task{
+				StackID:           "cobol",
+				EvaluationProfile: "default",
+				Runs: []task.RunSpec{
+					{
+						Name: "run",
+						Checks: []task.Check{
+							{Name: "exit", Type: task.CheckExitCode, ExitCode: toPtr(0)},
+						},
+					},
+				},
+			},
+			wantErrors: 1,
+			wantMessages: []string{
+				`stack_id "cobol" is not a registered stack`,
+			},
+		},
+		{
+			name: "starter files for csharp-dotnet (no stack issue)",
+			spec: task.Task{
+				StarterFiles: map[string][]task.StarterFile{
+					"csharp-dotnet": {
+						{Path: "main.cs", Language: "csharp", Content: "code"},
+					},
+				},
+				EvaluationProfile: "default",
+				Runs: []task.RunSpec{
+					{
+						Name: "run",
+						Checks: []task.Check{
+							{Name: "exit", Type: task.CheckExitCode, ExitCode: toPtr(0)},
+						},
+					},
+				},
+			},
+			wantErrors:   0,
+			wantMessages: nil,
+		},
+		{
+			name: "starter files for python (alias message)",
+			spec: task.Task{
+				StarterFiles: map[string][]task.StarterFile{
+					"python": {
+						{Path: "main.py", Language: "python", Content: "code"},
+					},
+				},
+				EvaluationProfile: "default",
+				Runs: []task.RunSpec{
+					{
+						Name: "run",
+						Checks: []task.Check{
+							{Name: "exit", Type: task.CheckExitCode, ExitCode: toPtr(0)},
+						},
+					},
+				},
+			},
+			wantErrors: 1,
+			wantMessages: []string{
+				`starter files stack "python" is an alias; use the canonical ID "python-cpython"`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := validateTask(tt.spec, registry)
+			if len(issues) != tt.wantErrors {
+				t.Errorf("validateTask() errors = %d, want %d", len(issues), tt.wantErrors)
+				t.Logf("issues: %v", issues)
+			}
+			for i, msg := range tt.wantMessages {
+				if i >= len(issues) {
+					t.Errorf("validateTask() missing message %q", msg)
+					continue
+				}
+				if issues[i].Message != msg {
+					t.Errorf("validateTask() message[%d] = %q, want %q", i, issues[i].Message, msg)
+				}
+			}
+		})
 	}
 }
