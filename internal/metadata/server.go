@@ -232,6 +232,15 @@ func CollectServer(ctx context.Context, input ServerInput) (ServerMetadata, map[
 			}
 		}
 	}
+	if metadata.Software.Version == nil {
+		if buildInfo := strings.TrimSpace(stringValue(software, "build_info")); buildInfo != "" {
+			product, parsedVersion := parseBuildInfo(buildInfo)
+			metadata.Software.Version = stringPointer(parsedVersion)
+			if metadata.Software.Product == nil && product != "" {
+				metadata.Software.Product = stringPointer(product)
+			}
+		}
+	}
 	if metadata.Software.Product == nil {
 		if header := metadata.Observability.ServerHeader; header != nil {
 			metadata.Software.Product = header
@@ -437,6 +446,31 @@ func firstNonNil(values ...*string) *string {
 		}
 	}
 	return nil
+}
+
+func parseBuildInfo(s string) (product, version string) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", ""
+	}
+	fields := strings.Fields(s)
+	if len(fields) == 2 && isVersionLike(fields[1]) {
+		return fields[0], fields[1]
+	}
+	return "", s
+}
+
+func isVersionLike(s string) bool {
+	if s == "" {
+		return false
+	}
+	if s[0] >= '0' && s[0] <= '9' {
+		return true
+	}
+	if s[0] == 'v' && len(s) > 1 && s[1] >= '0' && s[1] <= '9' {
+		return true
+	}
+	return false
 }
 
 func redactPath(value string) *string {

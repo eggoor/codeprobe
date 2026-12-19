@@ -26,10 +26,11 @@ jobs:
           git -c http.extraheader="$auth" fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --quiet --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
+          # No go.sum (no third-party modules), so there is nothing to cache.
+          cache: false
       - name: Install zip
         run: sudo apt-get update && sudo apt-get install -y zip
       - name: Build archives

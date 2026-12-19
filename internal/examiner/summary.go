@@ -53,8 +53,10 @@ func (r *runner) renderSummary(quality scoring.QualityReport) string {
 		builder.WriteString(fmt.Sprintf("| Provisional | `%t` |\n", record.Scores.Provisional))
 		builder.WriteString(fmt.Sprintf("| pass@1 | %.4f (%d/%d) |\n",
 			record.Scores.PassAt1, record.Scores.TasksPassedAt1, record.Scores.TasksTotal))
-		builder.WriteString(fmt.Sprintf("| pass@%d | %.4f (%d/%d) |\n",
-			r.opts.Attempts, record.Scores.PassAtK, record.Scores.TasksPassedAtK, record.Scores.TasksTotal))
+		if r.opts.Attempts > 1 {
+			builder.WriteString(fmt.Sprintf("| pass@%d | %.4f (%d/%d) |\n",
+				r.opts.Attempts, record.Scores.PassAtK, record.Scores.TasksPassedAtK, record.Scores.TasksTotal))
+		}
 	}
 	builder.WriteString(fmt.Sprintf("| Benchmark wall time | %.3f s |\n", record.BenchmarkWallS))
 	builder.WriteString(fmt.Sprintf("| Total wall time | %.3f s |\n", record.TotalWallS))
